@@ -1,0 +1,15 @@
+name: core tests
+on:
+  push:
+  pull_request:
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang make zlib1g-dev
+      - name: Core tests (sync, locks, backups, zstd, library.json; address and undefined-behaviour sanitizers)
+        working-directory: core
+        # The tests leave some allocations behind on purpose; Linux's leak check would flag them.
+        run: ASAN_OPTIONS=detect_leaks=0 make test CXX=clang++
