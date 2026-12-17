@@ -9,6 +9,7 @@
 #include "../testsupport/memory.hpp"
 #include "../testsupport/zlibcodec.hpp"
 
+#include <algorithm>
 #include <cstdint>
 
 using namespace gss;
