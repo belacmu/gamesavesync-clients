@@ -1,0 +1,206 @@
+// Carryover's shared game list, `library.json` in the cloud folder: which game is which, the save slots each game has, and where each device keeps them.
+// Other devices (and Carryover itself) edit the same file, so this is written as a guest: it changes only what belongs to this device and to the
+// one game it is registering, and leaves everything else in the document exactly as it found it (unknown fields included, which is why it works on
+// the JSON tree and not on a fixed record). A catalog written by a newer Carryover than this understands is never read or rewritten.
+//
+//   {"version":2,"games":[{"id":"<uuid>","name":..,"storeAppId":"413150","slots":[{"key","label","include","exclude"}],
+//                          "emulators":[{"emulatorId","shareWith","slots":[..]}],
+//                          "devices":{"<device id>":{"deviceName","launchMode","paths":{"<slot>":"<path>"},
+//                                                     "emulators":{"<emulator id>":{"paths":{..}}},"updatedAt"}},
+//                          "createdAt","updatedAt"}],
+//    "emulators":[{"id","name","platforms":[..],"devices":{"<device id>":{"updatedAt"}},"createdAt","updatedAt"}],
+//    "devices":{"<device id>":{"name","platform","updatedAt","forgottenAt"}}}
+//
+// Merging, as Carryover does it: a game's shared settings come from the copy with the newer game-level `updatedAt`; each device's entry is merged by
+// its own `updatedAt`. So a change to this device's own entry must not touch the game's `updatedAt` (it would let this copy's older shared settings win),
+// and a change to the shared settings (a new emulator profile) must.
+//
+// A device that keeps the game's save in another form (a Switch, whose Stardew files are zlib streams where the PC's are plain XML) is a device of the
+// game's own entry like any other: it sets its path for the game's slot, the cloud folder is the game's (`games/<game id>/`), and the conversion happens
+// on the device (see Slot::to_cloud in carryover.hpp). So the Switch and the PC share one save and one cloud copy.
+#pragma once
+#include "gss/carryover.hpp"
+#include "gss/json.hpp"
+#include "gss/launch.hpp"
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace gss::carryover
+{
+    constexpr int LIBRARY_VERSION_KNOWN = 3;
+
+    struct SlotInfo
+    {
+        std::string key;
+        std::string label;
+        std::vector<std::string> include, exclude;
+    };
+
+    struct ProfileInfo
+    {
+        std::string emulator_id;
+        std::string share_with;   // another profile of the game whose cloud save this one uses ("" = its own)
+        std::vector<SlotInfo> slots;
+    };
+
+    /// Where another device keeps a game's saves.
+    struct Elsewhere
+    {
+        std::string device;   // its name
+        std::string path;     // the folder as it was recorded there (may hold tokens such as {home}, or "nxsave:<title>")
+    };
+
+    struct GameInfo
+    {
+        std::string id;
+        std::string name;
+        std::string store_app_id;
+        bool deleted{};
+        std::vector<SlotInfo> slots;          // the game's own (native) save slots
+        std::vector<ProfileInfo> profiles;    // one per emulator
+    };
+
+    /// The device a profile is registered for.
+    struct DeviceRef
+    {
+        std::string id;
+        std::string name;
+        std::string platform;   // what Carryover calls the OS ("windows", "linux", "darwin", "android"); "" when it is none of those
+    };
+
+    struct EmulatorInfo
+    {
+        std::string id;
+        std::string name;
+        std::string preset;
+        std::vector<std::string> platforms;
+    };
+
+    /// Which cloud folder a device's save goes to. PcCompatible: the game's own folder, shared with the PC (the device converts if its form differs).
+    /// Emulation: the folder of an emulator profile, the save as that emulator (or the console) keeps it.
+    enum class Group { PcCompatible, Emulation };
+
+    /// The emulator (or console) a profile stands for. Devices that name the same one end up in the same folder, so the id is derived from the name.
+    struct EmulatorSpec
+    {
+        std::string name;                    // "Nintendo Switch (console)", "RetroArch mGBA", ...
+        std::string preset;                  // Carryover's own kind of emulator, when this is one of theirs ("" for ours)
+        std::vector<std::string> platforms;  // the platforms that can run it (empty: any); a console's own, so that others are not asked to set it up
+    };
+
+    std::string emulator_id_for(const std::string &name);
+
+    class Library
+    {
+        public:
+            Library();
+            /// Empty text is an empty library. False (with the reason) for text that is not a catalog or is from a newer Carryover.
+            static bool parse(const std::string &text, Library &out, std::string &error);
+            std::string dump() const;
+
+            std::vector<GameInfo> games() const;   // not the trash
+            bool game(const std::string &id, GameInfo &out) const;
+            /// By the store's app id when there is one, then by name (ignoring case and spacing). Games in the trash are not found.
+            bool find_game(const std::string &storeAppId, const std::string &name, GameInfo &out) const;
+            /// An emulator already in the library, by Carryover's preset first, then by name (ignoring case and spacing). Not the trash.
+            bool find_emulator(const std::string &preset, const std::string &name, EmulatorInfo &out) const;
+            /// An emulator by its id (what a game's profile names).
+            bool emulator_by_id(const std::string &id, EmulatorInfo &out) const;
+            /// The names of the devices that have the game's profile set up ("" = the game's own): the ones with a path for any of its slots.
+            std::vector<std::string> setup_devices(const std::string &gameId, const std::string &emulatorId) const;
+            /// The save folders the other devices have for the game (its own and any emulator's), by device name.
+            std::vector<Elsewhere> folders_elsewhere(const std::string &gameId, const std::string &exceptDeviceId) const;
+            /// True if the device has any path for the game, in the game's own profile or any emulator's.
+            bool set_up_on(const std::string &gameId, const std::string &deviceId) const;
+            /// Where this device keeps a profile's slots ("" profile = the game's own).
+            std::map<std::string, std::string> device_paths(const std::string &gameId, const std::string &deviceId, const std::string &emulatorId) const;
+            /// How this device starts a game: the game's own settings (`game`; for an emulator profile only its rom) and, for an emulator profile, the emulator's command on
+            /// this device (`emulator`). False if the game is not in the library. Other devices' entries are not looked at.
+            bool launch_settings(const std::string &gameId, const std::string &deviceId, const std::string &emulatorId, LaunchConfig &game, LaunchConfig &emulator) const;
+            /// The cloud folder name for a profile: the game id, "<game id>.<emulator id>", or the profile it shares with.
+            std::string cloud_key(const std::string &gameId, const std::string &emulatorId) const;
+
+            // ---- changes; each returns whether anything changed, and false with `error` set when it cannot be done ----
+            bool register_device(const DeviceRef &device, const std::string &now, std::string &error);
+            /// A new game; returns its id (a UUID).
+            std::string add_game(const std::string &name, const std::string &storeAppId, const std::string &seed, const std::string &now, std::string &error);
+            /// A native save slot for the game, if it has none of that name. Changes the game's shared settings (so also its `updatedAt`) only if it adds one.
+            bool ensure_native_slot(const std::string &gameId, const SlotInfo &slot, const std::string &now, std::string &error);
+            /// Creates the emulator record if it is missing and puts this device in its list. An existing record's own name and platforms are left alone.
+            bool ensure_emulator(const std::string &emulatorId, const EmulatorSpec &spec, const DeviceRef &device, const std::string &now, std::string &error);
+            /// The game's profile for an emulator, with a slot if it has none. Changes the game's shared settings (so also its `updatedAt`) only if it adds something.
+            bool ensure_profile(const std::string &gameId, const std::string &emulatorId, const SlotInfo &slot, const std::string &now, std::string &error);
+            /// Takes this device's paths for a profile ("" = native) out of the game. Cloud folders and other devices are not touched.
+            bool clear_device_paths(const std::string &gameId, const DeviceRef &device, const std::string &emulatorId, const std::string &now, std::string &error);
+            /// This device's paths for a profile ("" = native). Touches only this device's entry in the game.
+            bool set_device_paths(const std::string &gameId, const DeviceRef &device, const std::string &emulatorId, const std::map<std::string, std::string> &paths,
+                                  const std::string &now, std::string &error);
+
+            /// This device's launch settings. For the game itself ("" profile) `game` is everything; for an emulator profile `game.rom` goes on the game's device entry and
+            /// `emulator` on the emulator's. Touches only this device's entries (their own `updatedAt`, never the game's or the emulator's).
+            bool set_launch(const std::string &gameId, const DeviceRef &device, const std::string &emulatorId, const LaunchConfig &game, const LaunchConfig &emulator,
+                            const std::string &now, std::string &error);
+
+        private:
+            Json *game_node(const std::string &id);
+            const Json *game_node(const std::string &id) const;
+            Json m_doc;
+    };
+
+    struct Registration
+    {
+        std::string game_id;
+        std::string cloud_key;   // the Syncer's "game": the game's own cloud folder, shared with every device
+        SlotInfo slot;           // the slot this device syncs, with the filters every device uses for it
+        bool created{};          // the game was not in the library before
+        Group group{Group::PcCompatible};
+        std::string emulator_id; // for the emulation group: the profile
+    };
+
+    struct GameSpec
+    {
+        std::string name;
+        std::string store_app_id;
+        std::string save_path;        // what this device calls the save ("nxsave:0100E65002BB8000", "/mnt/SDCARD/Saves/GBA")
+        std::string slot_key;         // "" = the game's only slot, or a new "saves"
+        Group group{Group::Emulation};   // the safe default: a save that nothing says is PC-compatible is not put in the PC's folder
+        EmulatorSpec emulator;        // for the emulation group
+        std::vector<std::string> slot_include, slot_exclude;   // filters for a slot this registration creates (the recipe's); an existing slot keeps its own
+        std::string game_id;          // the game in the library this device is joining, when the player picked it from the library: no matching by store id or name
+    };
+
+    /// Registers the game for this device in its group. With `move`, this device's entry in the other group is taken out (the cloud folders stay).
+    bool register_game(Library &library, const DeviceRef &device, const GameSpec &spec, bool move, const std::string &now, Registration &out, std::string &error);
+
+    /// Registers this device as one that has the game's save: the game (found by store id or name, else created), the slot (`slotKey`; empty means the
+    /// game's only one, or a new "saves" if it has none; a game with several slots needs one named), and this device's path for it.
+    /// `savePath` is whatever this device calls the save ("nxsave:0100E65002BB8000").
+    bool register_native_game(Library &library, const DeviceRef &device, const std::string &gameName, const std::string &storeAppId,
+                              const std::string &savePath, const std::string &slotKey, const std::string &now, Registration &out, std::string &error,
+                              const std::vector<std::string> &slotInclude = {}, const std::vector<std::string> &slotExclude = {}, const std::string &gameId = "");
+
+    /// Which group a location is in: what its recipe says; else a save that names an emulator (a ROM game) is an emulation save; a PC is PC-compatible by nature; the
+    /// console's own save data (nxsave:) is a console save; and any other plain folder on a Switch or a handheld (a homebrew or PortMaster port) is PC-compatible.
+    Group group_for(const Location &location);
+    /// The emulator or console a location's saves belong to when it is in the emulation group and nothing names one ("" if it cannot be told).
+    std::string default_emulator_name(const Location &location);
+
+    struct BindRequest
+    {
+        DeviceRef device;
+        GameSpec game;       // name, store id, this device's save path, group, emulator
+        bool move{false};
+        std::string now;     // the time now, as format_time gives it: it decides who wins a merge
+    };
+
+    /// Registers a game for this device in the cloud's library.json (found or created) and says which cloud folder, slot and filters to use.
+    bool bind_game(Cloud &cloud, const BindRequest &request, Registration &out, std::string &error);
+
+    /// Reads library.json from the cloud, lets `edit` change it, and writes it back only if it changed. If another device wrote in between, it starts again
+    /// from what they wrote (a few times), so their change is kept.
+    bool update_library(Cloud &cloud, const std::function<bool(Library &, std::string &error)> &edit, std::string &error);
+    bool read_library(Cloud &cloud, Library &out, std::string &error);
+} // namespace gss::carryover

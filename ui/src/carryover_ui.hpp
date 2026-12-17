@@ -1,0 +1,76 @@
+// Games kept in Carryover's cloud layout (see core/include/gss/carryover.hpp), as the apps use them: whether it is switched on, which games are bound to which cloud
+// folder (kept in carryover.json in the data folder, shared by the window app and the background program), and the step that makes sure a game is bound before it is
+// synced. The sync itself stays in gss::Sync; a bound game just carries a CarryoverBinding.
+#pragma once
+#include "gss/carryover_library.hpp"
+#include "gss/sync.hpp"
+
+#include <vector>
+
+#include <string>
+
+namespace gssui
+{
+    struct Model;
+    struct GameJob;
+    struct GameEntry;
+
+    bool carryover_enabled(const Model &model);
+    void set_carryover_enabled(Model &model, bool on);
+
+    /// "" (the recipe decides), "pc" or "emulation": what the player chose for a game on this device.
+    std::string carryover_group_choice(const Model &model, const std::string &gameId);
+    /// Remembers the player's choice; the game is registered in the other group the next time it syncs (its cloud folders and saves stay as they are).
+    void carryover_set_group_choice(Model &model, const std::string &gameId, const std::string &group);
+
+    /// What the game is, in a sentence for its screen, and how that decides where its saves go and how it is started: "A Switch game, kept as this console's own copy",
+    /// "A Switch game, shared with the PC's save", "A homebrew or port game, shared with the PC's save", "A PC game", "An emulator's save (RetroArch mGBA)". The player's own
+    /// choice of group (from the game screen) is respected. Not about Carryover's layout: it says what the game is whether or not that is on.
+    std::string game_kind_text(const Model &model, const GameEntry &game);
+
+    /// The group this game is in on this device, as a sentence for the screen ("shared with your PC", "kept as Switch saves"); "" when it is not in Carryover's layout.
+    std::string carryover_group_text(const Model &model, const GameJob &job);
+
+    /// The game (recipe id) whose saves live in the cloud folder `key`, "" if none: what the cloud's change feed names for a game kept in Carryover's layout.
+    std::string carryover_game_for_key(const Model &model, const std::string &key);
+
+    /// A game from the shared library that this device has not set up yet: the same list Carryover shows other devices as "needs setup". One row per way the game is kept
+    /// (the game itself, shared with the PC; and one per emulator it has a profile for).
+    struct LibraryChoice
+    {
+        std::string game_id, name, store_app_id;
+        std::string emulator_id, emulator_name;     // "" for the game itself
+        std::string where;                          // "Set up on Desktop, Steam Deck"
+        std::vector<std::string> include, exclude;  // the slot's filters, as whoever set the game up chose them
+    };
+    /// The games in the shared library this device has not set up (and has not just picked), by name. False, with the reason, if the library cannot be read. Safe on a worker.
+    bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error);
+    /// The recipe to add for a library game: a recipe already here that covers the game (found by store id or name) is used, so its conversions and launch settings come
+    /// along; else one is made on the spot (suggested save folders from the game database, the filters the library has). Remembers the link, so the first sync joins exactly
+    /// this game: no matching by store id or name. Returns the recipe id, or "" with the reason.
+    std::string carryover_recipe_for(Model &model, const LibraryChoice &choice, std::string &error);
+    /// One sentence for the add-a-game screen: what the shared library and Drive hold for this game, so the person knows what adding it here will do.
+    /// With `others`, also where the other devices keep this game's saves (for "it is probably a folder of the same name here").
+    std::string carryover_cloud_note(Model &model, gss::Cloud &cloud, const std::string &recipeId, std::vector<gss::carryover::Elsewhere> *others = nullptr);
+    /// The last part of a folder path ("userdata"), for either kind of slash; "" for a console's save data.
+    std::string folder_name(const std::string &path);
+    /// The end of a folder path, the part that tends to be the same on every device: ".../insaniquarium/userdata". A console's save data says so.
+    std::string folder_tail(const std::string &path, int parts = 3);
+    /// The names of the devices whose folder for this game is called the same as `path`'s, "" if none.
+    std::string same_folder_as(const std::vector<gss::carryover::Elsewhere> &others, const std::string &path);
+    /// Looks on this device for folders called the same as the ones the other devices keep this game in, inside the game's own folder (found by its name under the
+    /// places ports keep their data, and around the recipe's suggestions). Offers only: the player chooses, as with Carryover's suggestions. Safe on a worker.
+    std::vector<std::string> find_same_folders(Model &model, const GameEntry &game, const std::vector<gss::carryover::Elsewhere> &others);
+    /// How many files under `root` this location's patterns would take as saves.
+    int save_files_in(Model &model, const std::string &root, const std::vector<std::string> &include, const std::vector<std::string> &exclude);
+
+    /// Makes `job.binding` right for a game: none when Carryover's layout is off, the stored one when it is still good, else the game is registered in the
+    /// cloud's library.json (needs `cloud`). False, with the reason, when it cannot be told yet (offline, no emulator named): the game is then not synced
+    /// at all, never synced in our own layout by mistake. Safe to call from a worker thread.
+    bool carryover_prepare(Model &model, GameJob &job, gss::Cloud *cloud, std::string &error);
+
+    /// Puts how this device starts a game into the shared library, where Carryover keeps it (a game's device entry: exe, args, working directory, wait process, env).
+    /// Does nothing, successfully, when the library is not in use, the game is not in it yet (registering it writes the launch then), or it is an emulator's game.
+    /// Talks to the cloud: call it from a worker, not from a screen.
+    bool carryover_write_launch(Model &model, const std::string &gameId, std::string &error);
+} // namespace gssui

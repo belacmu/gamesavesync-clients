@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "id": "stardew-valley",
+  "name": "Stardew Valley",
+  "links": {
+    "steam": 413150
+  },
+  "locations": [
+    {
+      "id": "switch-save",
+      "group": "pc",
+      "platform": "switch",
+      "app": "Stardew Valley (Switch title), the real save data",
+      "paths": [
+        "nxsave:0100E65002BB8000"
+      ],
+      "include": [
+        "*/*"
+      ],
+      "exclude": [
+        "*_old"
+      ],
+      "notes": "Reads and writes the game's own save data directly (the first user that has a Stardew save). The game must be closed. A backup of the saves is made on the SD card before anything is replaced.",
+      "status": "partial",
+      "status_note": "Switch to Drive proven on a real console; Drive to Switch into the real save not yet seen"
+    },
+    {
+      "id": "switch-jksv",
+      "group": "pc",
+      "platform": "switch",
+      "app": "Stardew Valley (Switch title), through a JKSV backup folder",
+      "paths": [
+        "sdmc:/JKSV/Stardew Valley/GameSaveSync"
+      ],
+      "include": [
+        "*/*"
+      ],
+      "exclude": [
+        "*_old"
+      ],
+      "notes": "Interim bridge: JKSV backs up the real Switch save into this folder and restores from it. Needs JKSV set to folder backups (not zip). The folder also holds startup_preferences and a JKSV marker file at the top level; those are outside the save and are never synced.",
+      "status": "untested",
+      "status_note": "Interim route through JKSV backups; not tried"
+    },
+    {
+      "id": "mac-steam",
+      "platform": "mac",
+      "app": "Stardew Valley (Steam)",
+      "paths": [
+        "~/.config/StardewValley/Saves"
+      ],
+      "include": [
+        "*/*"
+      ],
+      "exclude": [
+        "*_old"
+      ],
+      "notes": "Unconfirmed on this Mac: the game is installed, but no saves exist yet. Community pages disagree about the Mac path.",
+      "status": "verified",
+      "status_note": "A farm from the Switch was loaded in the real game on the Mac",
+      "processes": [
+        "Stardew Valley"
+      ]
+    },
+    {
+      "id": "windows",
+      "platform": "windows",
+      "app": "Stardew Valley (Steam or GOG)",
+      "paths": [
+        "%appdata%/StardewValley/Saves"
+      ],
+      "include": [
+        "*/*"
+      ],
+      "exclude": [
+        "*_old"
+      ],
+      "status": "untested",
+      "status_note": "Same folder layout as the Mac Steam version; not tried on Windows",
+      "processes": [
+        "Stardew Valley.exe"
+      ]
+    },
+    {
+      "id": "linux",
+      "platform": "linux",
+      "app": "Stardew Valley (Steam, Steam Deck)",
+      "paths": [
+        "~/.config/StardewValley/Saves",
+        "/userdata/roms/ports/stardewvalleymainline/savedata/Saves",
+        "/roms/ports/stardewvalleymainline/savedata/Saves",
+        "/userdata/roms/ports/stardewvalley/savedata/Saves",
+        "/roms/ports/stardewvalley/savedata/Saves",
+        "/mnt/SDCARD/Roms/Ports (PORTS)/.ports/stardewvalleymainline/savedata/Saves",
+        "/mnt/SDCARD/Roms/Ports (PORTS)/.ports/stardewvalley/savedata/Saves"
+      ],
+      "include": [
+        "*/*"
+      ],
+      "exclude": [
+        "*_old"
+      ],
+      "status": "guess",
+      "status_note": "Steam Deck/desktop path assumed from the Steam layout. Handheld paths come from the PortMaster port scripts (saves live in the port's savedata folder, bound onto ~/.config/StardewValley while it runs); not yet checked on a device. Prefer the 'mainline' port (Steam 1.6 build): the older compatibility port is 1.6.9 and cannot load saves from the newest Steam version.",
+      "processes": [
+        "StardewValley",
+        "dotnet",
+        "mono"
+      ]
+    },
+    {
+      "id": "baseos-port",
+      "platform": "baseos",
+      "app": "Stardew Valley mainline port (PortMaster on BaseOS + NextUI)",
+      "paths": [
+        "/mnt/SDCARD/Roms/Ports (PORTS)/.ports/stardewvalleymainline/savedata/Saves"
+      ],
+      "include": [
+        "*/*"
+      ],
+      "exclude": [
+        "*_old"
+      ],
+      "status": "partial",
+      "status_note": "The save folder is the one this port really writes on the handheld (seen 2026-11-28). Starting it from the app goes through the same PORTS.pak launcher NextUI uses; not tried yet.",
+      "launch": {
+        "exe": "/mnt/SDCARD/Emus/h700/PORTS.pak/launch.sh",
+        "args": "\"/mnt/SDCARD/Roms/Ports (PORTS)/Stardew Valley.sh\""
+      },
+      "processes": [
+        "cmdline:Ports (PORTS)/Stardew Valley.sh"
+      ]
+    }
+  ],
+  "transforms": [
+    {
+      "from": [
+        "switch-jksv",
+        "switch-save"
+      ],
+      "to": [
+        "mac-steam",
+        "windows",
+        "linux",
+        "baseos-port"
+      ],
+      "steps": [
+        {
+          "op": "zlib_inflate",
+          "match": [
+            "*/*"
+          ],
+          "skip": [
+            "*/SaveGameInfo*"
+          ]
+        }
+      ]
+    },
+    {
+      "from": [
+        "mac-steam",
+        "windows",
+        "linux",
+        "baseos-port"
+      ],
+      "to": [
+        "switch-jksv",
+        "switch-save"
+      ],
+      "steps": [
+        {
+          "op": "zlib_deflate",
+          "match": [
+            "*/*"
+          ],
+          "skip": [
+            "*/SaveGameInfo*"
+          ]
+        }
+      ]
+    }
+  ],
+  "notes": "Found 2026-10-25 in a real Switch backup: the farm file (Farm_ID/Farm_ID) is a zlib stream (header 78 9c) of the same XML the PC writes as plain text; SaveGameInfo is plain XML on both. Save was made by game version 1.6.15. All farms sync together in v1. A newer-version save may not load on an older Switch build; a PC save made with SMAPI mods has data the Switch cannot use. BaseOS + NextUI note: the Stardew port there may run the Save Anywhere Redux mod, which keeps mid-day state inside the save file (through SMAPI). A device without that mod ignores it, and a plain save later loaded on the modded device can pick up stale mid-day data. If you move saves between modded and plain devices, sync after saving at the normal end of a day.",
+  "summary": {
+    "file": "*/SaveGameInfo",
+    "progress": "millisecondsPlayed",
+    "fields": [
+      {
+        "tag": "farmName"
+      },
+      {
+        "tag": "seasonForSaveGame",
+        "kind": "season"
+      },
+      {
+        "label": "day",
+        "tag": "dayOfMonthForSaveGame",
+        "kind": "number"
+      },
+      {
+        "label": "year",
+        "tag": "yearForSaveGame",
+        "kind": "number"
+      },
+      {
+        "tag": "millisecondsPlayed",
+        "kind": "hours"
+      }
+    ]
+  },
+  "revision": 8
+}

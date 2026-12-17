@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "gta-vice-city",
+  "name": "Grand Theft Auto: Vice City",
+  "links": {
+    "steam": 12110
+  },
+  "locations": [
+    {
+      "id": "mac-revc",
+      "platform": "mac",
+      "app": "reVC",
+      "paths": [
+        "~/Library/Application Support/reVC"
+      ],
+      "include": [
+        "GTAVCsf*.b"
+      ],
+      "exclude": [],
+      "version": "",
+      "status": "untested",
+      "status_note": "Folder read from the reVC source; built 2026-12-11. No save has been made or loaded on the Mac yet. The same folder holds reVC.ini, which must not sync."
+    },
+    {
+      "id": "switch-revc",
+      "platform": "switch",
+      "app": "reVC (mrxenginner/reVC, own build)",
+      "paths": [
+        "sdmc:/switch/revc/userfiles"
+      ],
+      "include": [
+        "GTAVCsf*.b"
+      ],
+      "exclude": [],
+      "version": "",
+      "status": "untested",
+      "status_note": "Folder read from the source. The port has not been copied to the console or run yet."
+    },
+    {
+      "id": "baseos-port",
+      "platform": "baseos",
+      "app": "Vice City (PortMaster on BaseOS + NextUI)",
+      "paths": [
+        "/mnt/SDCARD/Roms/Ports (PORTS)/.ports/gtavc/userfiles"
+      ],
+      "include": [
+        "GTAVCsf*.b"
+      ],
+      "exclude": [],
+      "version": "",
+      "status": "partial",
+      "status_note": "Saves GTAVCsf1.b and GTAVCsf9.b were copied from the port's userfiles folder on 2026-12-06. Syncing it is not tested.",
+      "launch": {
+        "exe": "/mnt/SDCARD/Emus/h700/PORTS.pak/launch.sh",
+        "args": "\"/mnt/SDCARD/Roms/Ports (PORTS)/Grand Theft Auto Vice City.sh\""
+      },
+      "processes": [
+        "cmdline:Ports (PORTS)/Grand Theft Auto Vice City.sh"
+      ]
+    }
+  ],
+  "transforms": [],
+  "notes": "reVC saves are the original PC format; the handheld and Switch builds have identical save code, so no conversion is needed.",
+  "revision": 1
+}

@@ -1,0 +1,166 @@
+// One step of the Carryover interoperability test (see interop_test.go): runs this core's Carryover-layout adapter on real folders.
+//   interop_driver <cloudDir> <stateDir> <deviceId> <deviceName> <game> <slot>=<savesDir> <command> [keep-local|keep-cloud]
+//   interop_driver <cloudDir> <stateDir> <deviceId> <deviceName> <game> <slot>=<savesDir> register <gameName> <storeAppId> <savePath> [platform]
+// commands: plan | sync | lock | unlock | register | list-backups | restore <backup name>
+// register: <gameName> <storeAppId> <savePath> <pc|emulation> [emulatorName] [platform] [move]
+// With GSS_RECIPE=<recipe.json> GSS_FROM=<location id> GSS_TO=<location id> the device keeps its saves in the form of the FROM location (a Switch's zlib files) and
+// syncs them converted to the TO location's form (the PC's plain XML), the way a Switch device does. The slot's filters come from the shared library.json.
+// Prints one line: ACTION=<none|push|pull|conflict> OK=<0|1> LOCKED=<0|1> LOCKNAME=<name> MSG=<text>
+#include "gss/carryover.hpp"
+#include "gss/carryover_library.hpp"
+#include "gss/launch.hpp"
+#include "gss/rclone.hpp"
+#include "../../../shells/desktop/platform.hpp"
+#include "../../testsupport/zlibcodec.hpp"
+
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+#include <cstdio>
+#include <cstring>
+
+using namespace gss;
+
+int main(int argc, char **argv)
+{
+    // interop_driver rclone-conf <file>: what this core reads from an rclone.conf, one tab-separated line per Drive remote (see rclone_interop_test.go).
+    if (argc == 3 && std::strcmp(argv[1], "rclone-conf") == 0)
+    {
+        std::ifstream in(argv[2], std::ios::binary);
+        std::stringstream text;
+        text << in.rdbuf();
+        std::vector<RcloneRemote> remotes;
+        std::string error;
+        if (!parse_rclone_conf(text.str(), remotes, error)) { std::printf("ERROR\t%s\n", error.c_str()); return 0; }
+        for (const RcloneRemote &r : remotes) { std::printf("REMOTE\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.name.c_str(), r.client_id.c_str(), r.client_secret.c_str(), r.refresh_token.c_str(), r.scope.c_str(), r.root_folder_id.c_str(), r.unusable.empty() ? "usable" : "unusable"); }
+        return 0;
+    }
+    // interop_driver split-args <text>: Carryover's launcher.SplitArgs, ours: "OK=1 ARGS=<hex> <hex> ..." (each word "_" and its bytes in hex, so any byte survives), or "OK=0".
+    if (argc == 3 && std::strcmp(argv[1], "split-args") == 0)
+    {
+        std::vector<std::string> out;
+        std::string error;
+        if (!split_args(argv[2], out, error)) { std::printf("OK=0\n"); return 0; }
+        std::printf("OK=1 N=%zu ARGS=", out.size());
+        for (const std::string &word : out)
+        {
+            std::printf("_");   // so that an empty word is still a word
+            for (unsigned char c : word) { std::printf("%02x", c); }
+            std::printf(" ");
+        }
+        std::printf("\n");
+        return 0;
+    }
+    if (argc < 8) { std::fprintf(stderr, "usage: interop_driver cloudDir stateDir deviceId deviceName game slot=dir command [resolution]\n"); return 2; }
+    const std::string cloudDir = argv[1], stateDir = argv[2], deviceId = argv[3], deviceName = argv[4], game = argv[5], slotArg = argv[6], command = argv[7];
+    const std::string resolutionArg = argc > 8 ? argv[8] : "";
+    const size_t eq = slotArg.find('=');
+    if (eq == std::string::npos) { return 2; }
+
+    // GSS_UNPACK_MEMORY=<bytes>: unpack compressed saves in that little memory, as the Switch job does.
+    struct Files : gssdesktop::PosixFiles
+    {
+        size_t unpack_memory() const override { const char *m = std::getenv("GSS_UNPACK_MEMORY"); return m ? static_cast<size_t>(std::atol(m)) : PosixFiles::unpack_memory(); }
+    } files;
+    gssdesktop::SystemClock clock;
+    files.make_dirs(cloudDir);
+    files.make_dirs(stateDir);
+    FolderCloud cloud(files, cloudDir);
+    carryover::Slot slot{slotArg.substr(0, eq), slotArg.substr(eq + 1), {}, {}};
+    // The slot's filters are the game's, shared by every device: read them from library.json (the cloud key is "<game id>" or "<game id>.<emulator id>").
+    {
+        carryover::Library library;
+        std::string libraryError;
+        carryover::GameInfo info;
+        if (carryover::read_library(cloud, library, libraryError) && library.game(game.substr(0, game.find('.')), info))
+        {
+            std::vector<carryover::SlotInfo> candidates = info.slots;
+            for (const carryover::ProfileInfo &profile : info.profiles) { for (const carryover::SlotInfo &s : profile.slots) { candidates.push_back(s); } }
+            for (const carryover::SlotInfo &s : candidates) { if (s.key == slot.key) { slot.include = s.include; slot.exclude = s.exclude; break; } }
+        }
+    }
+    gss::Recipe recipe;
+    gss::ZlibCodec zlibCodec;
+    if (const char *recipePath = std::getenv("GSS_RECIPE"))
+    {
+        std::ifstream in(recipePath);
+        std::stringstream text; text << in.rdbuf();
+        std::string recipeError;
+        if (!gss::parse_recipe(text.str(), recipe, recipeError)) { std::fprintf(stderr, "recipe: %s\n", recipeError.c_str()); return 2; }
+        const char *from = std::getenv("GSS_FROM"), *to = std::getenv("GSS_TO");
+        if (from && to) { slot.to_cloud = recipe.find_transform(from, to); slot.from_cloud = recipe.find_transform(to, from); }
+    }
+    carryover::Syncer syncer(cloud, files, clock, carryover::Device{deviceId, deviceName}, stateDir, 3, &zlibCodec);
+    const std::vector<carryover::Slot> slots{slot};
+
+    if (command == "register")
+    {
+        if (argc < 12) { return 2; }
+        carryover::Registration reg;
+        std::string error;
+        const carryover::DeviceRef device{deviceId, deviceName, argc > 13 ? argv[13] : ""};
+        carryover::GameSpec spec;
+        spec.name = argv[8]; spec.store_app_id = argv[9]; spec.save_path = argv[10];
+        spec.group = std::string(argv[11]) == "pc" ? carryover::Group::PcCompatible : carryover::Group::Emulation;
+        spec.emulator = carryover::EmulatorSpec{argc > 12 ? argv[12] : "", "", {}};
+        if (spec.emulator.name.rfind("Nintendo Switch", 0) == 0) { spec.emulator.platforms = {"switch"}; }   // a console is not run on a PC
+        const bool move = argc > 14 && std::string(argv[14]) == "move";
+        const std::string now = carryover::format_time(clock.now());
+        const bool ok = carryover::update_library(cloud, [&](carryover::Library &library, std::string &e) { return carryover::register_game(library, device, spec, move, now, reg, e); }, error);
+        std::printf("OK=%d GAME=%s KEY=%s SLOT=%s CREATED=%d EMULATOR=%s MSG=%s\n", ok ? 1 : 0, reg.game_id.c_str(), reg.cloud_key.c_str(), reg.slot.key.c_str(), reg.created ? 1 : 0, reg.emulator_id.c_str(), error.c_str());
+        return 0;
+    }
+    // set-launch <game id> <emulator id or -> <exe> <args> <work dir> <wait process> <rom> <emulator exe> <emulator args>   ("-" means empty)
+    if (command == "set-launch")
+    {
+        if (argc < 17) { return 2; }
+        auto value = [&](int at) { return std::string(argv[at]) == "-" ? std::string() : std::string(argv[at]); };
+        carryover::LaunchConfig mine, emulator;
+        mine.exe = value(10); mine.args = value(11); mine.work_dir = value(12); mine.wait_process = value(13); mine.rom = value(14);
+        emulator.exe = value(15); emulator.args = value(16);
+        const std::string emulatorId = value(9);
+        const carryover::DeviceRef device{deviceId, deviceName, "linux"};
+        const std::string now = carryover::format_time(clock.now());
+        std::string error;
+        const bool ok = carryover::update_library(cloud, [&](carryover::Library &library, std::string &e) { library.set_launch(argv[8], device, emulatorId, mine, emulator, now, e); return e.empty(); }, error);
+        std::printf("OK=%d MSG=%s\n", ok ? 1 : 0, error.c_str());
+        return 0;
+    }
+    if (command == "lock") { std::printf("ACTION=none OK=%d LOCKED=0 LOCKNAME= MSG=lock\n", syncer.acquire_lock(game) ? 1 : 0); return 0; }
+    if (command == "unlock") { std::printf("ACTION=none OK=%d LOCKED=0 LOCKNAME= MSG=unlock\n", syncer.release_lock(game) ? 1 : 0); return 0; }
+
+    // list-backups: the cloud's backups of the game, newest first, as "<name>|<kind>|<device>|<pinned>" joined by "," in MSG. restore <name>: puts that backup back for every device.
+    if (command == "list-backups")
+    {
+        std::string text;
+        for (const carryover::Syncer::BackupInfo &info : syncer.list_backups(game)) { text += (text.empty() ? "" : ",") + info.name + "|" + info.kind + "|" + info.device + "|" + (info.pinned ? "1" : "0"); }
+        std::printf("ACTION=none OK=1 LOCKED=0 LOCKNAME= MSG=%s\n", text.c_str());
+        return 0;
+    }
+    if (command == "restore")
+    {
+        if (argc < 9) { return 2; }
+        const carryover::Outcome outcome = syncer.restore_backup(game, slots, argv[8]);
+        std::printf("ACTION=none OK=%d LOCKED=0 LOCKNAME= MSG=%s\n", outcome.ok ? 1 : 0, outcome.message.c_str());
+        return 0;
+    }
+
+    carryover::Plan plan;
+    std::string error;
+    if (!syncer.plan(game, slots, plan, error)) { std::printf("ACTION=none OK=0 LOCKED=0 LOCKNAME= MSG=plan failed: %s\n", error.c_str()); return 0; }
+    static const char *names[] = {"none", "push", "pull", "conflict"};
+    bool ok = true;
+    std::string message = plan.summary;
+    if (command == "sync")
+    {
+        carryover::Resolution resolution = carryover::Resolution::Auto;
+        if (resolutionArg == "keep-local") { resolution = carryover::Resolution::KeepLocal; }
+        if (resolutionArg == "keep-cloud") { resolution = carryover::Resolution::KeepCloud; }
+        const carryover::Outcome outcome = syncer.apply(game, slots, plan, resolution);
+        ok = outcome.ok;
+        message = outcome.message;
+    }
+    std::printf("ACTION=%s OK=%d LOCKED=%d LOCKNAME=%s MSG=%s\n", names[static_cast<int>(plan.action)], ok ? 1 : 0, plan.locked_elsewhere ? 1 : 0, plan.lock.device_name.c_str(), message.c_str());
+    return 0;
+}

@@ -1,0 +1,25 @@
+# Yours only: logins, keys, device passwords (see README "Secrets")
+private/
+# Builds and packages (the packages bundle the Google login)
+dist/
+build/
+build-*/
+*.nro
+*.nsp
+*.nacp
+*.elf
+*.ovl
+*.pak
+__pycache__/
+.DS_Store
+# Older prototype (JKSV-derived, GPL-3) and its shell: no longer built
+/switch/
+/shells/switch/
+# Vendored checkout: git clone https://github.com/WerWolv/libtesla shells/switch-overlay/libtesla (commit f766e9b)
+/shells/switch-overlay/libtesla/
+# Personal working notes
+STATUS.md
+OUTREACH_DRAFT.md
+HARDWARE_VISIT.md
+DEVICE_CHECKLIST.md
+*.nso

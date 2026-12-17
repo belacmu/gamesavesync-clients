@@ -1,0 +1,891 @@
+#include "art.hpp"
+#include "carryover_ui.hpp"
+#include "chrome.hpp"
+#include "covers.hpp"
+#include "nav.hpp"
+#include "play.hpp"
+
+#include <algorithm>
+#include <memory>
+#include <mutex>
+
+namespace gssui
+{
+    namespace
+    {
+        // Runs one sync action (plan already made) on a worker with its own cloud connection.
+        struct ExecuteShared
+        {
+            std::mutex mutex;
+            bool finished{false};
+            gss::Outcome outcome;
+            std::string cloudError;
+        };
+
+        // False if the worker was still busy (the look that came just before has not quite let go of it): the caller tries again on a later frame.
+        bool start_execute(Ctx &ctx, std::shared_ptr<GameJob> job, gss::Plan plan, gss::Resolution resolution, std::shared_ptr<ExecuteShared> shared)
+        {
+            Model *model = &ctx.model;
+            return ctx.worker.start([model, job, plan, resolution, shared]()
+            {
+                gss::Outcome outcome;
+                std::string problem, cloudError;
+                auto cloud = model->plat.cloud->open(problem);
+                if (!cloud) { outcome.ok = false; outcome.message = problem; }
+                else
+                {
+                    GameJob prepared = *job;
+                    std::string prepareError;
+                    if (!carryover_prepare(*model, prepared, cloud.get(), prepareError)) { outcome.ok = false; outcome.message = prepareError; }
+                    else
+                    {
+                        gss::Sync sync(gss::Adapters{model->plat.files, cloud.get(), nullptr, model->plat.clock, model->plat.codec}, prepared.dataDir, prepared.settings);
+                        const gss::Location *location = prepared.recipe.find_location(prepared.locationId);
+                        gss::GameTarget target{&prepared.recipe, location, prepared.root, prepared.binding.get()};
+                        outcome = sync.execute(target, plan, resolution);
+                        if (!outcome.ok) { cloudError = cloud->last_error(); }
+                    }
+                    if (model->plat.cloud->needs_sign_in(*cloud)) { outcome.message += " Your Google sign-in has expired; sign in again."; }
+                }
+                std::lock_guard<std::mutex> lock(shared->mutex);
+                shared->outcome    = outcome;
+                shared->cloudError = cloudError;
+                shared->finished   = true;
+            });
+        }
+
+        // ---- the sync of one game ---------------------------------------------------------------------------------
+        class SyncScreen : public Screen
+        {
+            public:
+                /// With `play`, this is the way into a game: the same look at both sides and the same choices as a sync, and then the game is started (see play.hpp).
+                explicit SyncScreen(std::string id, bool play = false) : m_id(std::move(id)), m_play(play) {}
+                std::string title(const Model &m) const override { const GameEntry *g = m.find(m_id); return g ? std::string(m_play ? "Play: " : "Sync: ") + g->recipe.name : (m_play ? "Play" : "Sync"); }
+                bool animated() const override { return m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing; }
+
+                std::vector<Hint> hints(const Model &m) const override
+                {
+                    switch (m_state)
+                    {
+                        case State::Checking: return {};
+                        case State::Working: case State::Starting: case State::Playing: case State::Finishing: return {};
+                        case State::Preview: case State::Conflict: case State::AskLock: return {hint(m, Key::Accept, "Select"), hint(m, Key::Back, "Cancel")};
+                        default: return {hint(m, Key::Accept, "Done")};
+                    }
+                }
+
+                void draw(Frame &f, Rect content, Ctx &ctx) override
+                {
+                    Canvas &c = f.canvas;
+                    const GameEntry *game = ctx.model.find(m_id);
+                    if (!game) { return; }
+                    m_title = std::string(m_play ? "Play: " : "Sync: ") + game->recipe.name;
+                    const int pad = f.m.u(32);
+                    const int cx  = content.w / 2;
+
+                    if (m_play && (m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing))
+                    {
+                        const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
+                        const int step = (m_state == State::Checking || m_state == State::Working) ? 0 : m_state == State::Finishing ? 2 : 1;
+                        std::string headline, note;
+                        if (m_state == State::Checking) { headline = "Checking Google Drive and this device..."; note = "This only reads. Nothing is changed."; }
+                        else if (m_state == State::Working) { headline = working_text(); note = "Please keep the app open. Nothing is replaced until the new files are fully checked."; }
+                        else if (m_state == State::Starting) { headline = "Getting ready..."; note = "Taking the game's place on Drive and starting it."; }
+                        else if (m_state == State::Finishing) { headline = "Saving to Drive..."; note = "Please keep the app open until this finishes."; }
+                        else { headline = "Playing " + game->recipe.name; note = (now > m_playStart ? std::to_string(static_cast<int>((now - m_playStart) / 60)) + " min so far. " : std::string()) + "Your saves go to Drive when you quit the game."; }
+                        draw_session(f, content, ctx, *game, step, headline, note);
+                        return;
+                    }
+
+                    if (m_state == State::Checking || m_state == State::Working)
+                    {
+                        draw_spinner(f, cx, content.y + content.h / 2 - f.m.u(30), f.m.u(84));
+                        const std::string text = m_state == State::Checking ? "Checking Google Drive and this device..." : working_text();
+                        const int w = c.text_width(text, f.m.large());
+                        c.text(cx - w / 2, content.y + content.h / 2 + f.m.u(40), text, f.m.large(), f.theme.text);
+                        const std::string note = m_state == State::Working ? "Please keep the app open. Nothing is replaced until the new files are fully checked." : "This only reads. Nothing is changed.";
+                        c.text(cx - c.text_width(note, f.m.small()) / 2, content.y + content.h / 2 + f.m.u(40) + c.line_height(f.m.large()) + f.m.u(12), note, f.m.small(), f.theme.text_dim);
+                        return;
+                    }
+
+                    if (m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing)
+                    {
+                        draw_spinner(f, cx, content.y + content.h / 2 - f.m.u(30), f.m.u(84));
+                        const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
+                        std::string text = m_state == State::Starting ? "Getting ready..." : m_state == State::Finishing ? "Saving to Drive..." : "Playing " + game->recipe.name;
+                        std::string note = m_state == State::Starting ? "Taking the game's place on Drive and starting it."
+                                         : m_state == State::Finishing ? "Please keep the app open until this finishes."
+                                                                       : (now > m_playStart ? std::to_string(static_cast<int>((now - m_playStart) / 60)) + " min so far. " : std::string()) + "Your saves go to Drive when you quit the game.";
+                        const int w = c.text_width(text, f.m.large());
+                        c.text(cx - w / 2, content.y + content.h / 2 + f.m.u(40), text, f.m.large(), f.theme.text);
+                        c.text(cx - c.text_width(note, f.m.small()) / 2, content.y + content.h / 2 + f.m.u(40) + c.line_height(f.m.large()) + f.m.u(12), note, f.m.small(), f.theme.text_dim);
+                        return;
+                    }
+
+                    if (m_state == State::AskLock)
+                    {
+                        const Rect card{pad, content.y + f.m.u(24), content.w - pad * 2, f.m.u(250)};
+                        draw_card(f, card, false);
+                        draw_icon(f, Icon::Warning, card.x + f.m.u(56), card.y + f.m.u(64), f.m.u(64), f.theme.warn);
+                        c.text(card.x + f.m.u(112), card.y + f.m.u(24), "Also being played somewhere else", f.m.large(), f.theme.text);
+                        const gss::carryover::Lock &lock = m_check.plan.carryover->lock;
+                        const std::string where = lock.device_name.empty() ? "another device" : lock.device_name;
+                        const std::string since = lock.since.empty() ? std::string() : " since " + format_time(gss::carryover::parse_time(lock.since));
+                        c.text_wrapped({card.x + f.m.u(112), card.y + f.m.u(24) + c.line_height(f.m.large()) + f.m.u(12), card.w - f.m.u(150), card.h - f.m.u(70)},
+                                       where + " has this game open" + since + ". If you play here too, the two saves can end up different and you will have to choose between them.", f.m.body(), f.theme.text_dim, 6);
+                        const int bw = f.m.u(380), bh = f.m.u(66), by = card.bottom() + f.m.u(28);
+                        Rect go{pad, by, bw, bh}, cancel{pad + bw + f.m.u(20), by, f.m.u(260), bh};
+                        draw_button(f, go, "Play here anyway", m_focus == 0, Tone::Warn);
+                        draw_button(f, cancel, "Cancel", m_focus == 1, Tone::Neutral);
+                        f.hit(go, 0);
+                        f.hit(cancel, 1);
+                        return;
+                    }
+
+                    if (m_state == State::Conflict)
+                    {
+                        draw_conflict(f, content, ctx, *game);
+                        return;
+                    }
+
+                    if (m_state == State::Preview)
+                    {
+                        const Rect card{pad, content.y + f.m.u(24), content.w - pad * 2, f.m.u(250)};
+                        draw_card(f, card, false);
+                        const bool up = m_check.kind == StatusKind::Upload;
+                        draw_icon(f, Icon::Arrow, card.x + f.m.u(56), card.y + f.m.u(60), f.m.u(54), f.theme.accent);
+                        c.text(card.x + f.m.u(110), card.y + f.m.u(26), up ? "Upload this device's saves to Drive" : "Replace this device's saves with the Drive version", f.m.large(), f.theme.text);
+                        std::string detail = m_check.detail + "\n";
+                        if (!up && !m_check.latest.device.empty())
+                        {
+                            detail += "Newest version: saved on " + m_check.latest.device + ", " + format_time(m_check.latest.time) + (m_check.latest.summary_text.empty() ? "" : " (" + m_check.latest.summary_text + ")") + "\n";
+                        }
+                        detail += up ? "Drive keeps the previous version, so you can always go back." : "A backup of the current saves on this device is made first, and the files are checked before anything is replaced.";
+                        c.text_wrapped({card.x + f.m.u(110), card.y + f.m.u(26) + c.line_height(f.m.large()) + f.m.u(14), card.w - f.m.u(140), card.h - f.m.u(80)}, detail, f.m.body(), f.theme.text_dim, 6);
+                        const int bw = f.m.u(420), bh = f.m.u(66), by = card.bottom() + f.m.u(28);
+                        Rect go{pad, by, bw, bh}, cancel{pad + bw + f.m.u(20), by, f.m.u(260), bh};
+                        draw_button(f, go, up ? "Upload now" : "Replace and keep a backup", m_focus == 0, Tone::Accent);
+                        draw_button(f, cancel, "Cancel", m_focus == 1, Tone::Neutral);
+                        f.hit(go, 0);
+                        f.hit(cancel, 1);
+                        return;
+                    }
+
+                    // result
+                    const bool ok = m_ok;
+                    const Rect card{pad, content.y + f.m.u(24), content.w - pad * 2, f.m.u(250)};
+                    draw_card(f, card, false);
+                    draw_icon(f, ok ? Icon::Tick : Icon::Warning, card.x + f.m.u(56), card.y + f.m.u(64), f.m.u(64), ok ? f.theme.good : f.theme.warn);
+                    c.text(card.x + f.m.u(112), card.y + f.m.u(24), ok ? "All done" : "That did not work", f.m.large(), f.theme.text);
+                    c.text_wrapped({card.x + f.m.u(112), card.y + f.m.u(24) + c.line_height(f.m.large()) + f.m.u(12), card.w - f.m.u(150), card.h - f.m.u(70)}, m_message, f.m.body(), f.theme.text_dim, 7);
+                    const int bh = f.m.u(66), by = card.bottom() + f.m.u(28);
+                    const bool needsSignIn = m_check.kind == StatusKind::NeedsSignIn || m_message.find("sign in") != std::string::npos || m_message.find("Sign in") != std::string::npos;
+                    int x = pad;
+                    if (m_playAnyway)
+                    {
+                        const Rect r{x, by, f.m.u(380), bh};
+                        draw_button(f, r, "Play anyway", m_focus == 0, Tone::Warn);
+                        f.hit(r, 0);
+                        const Rect cancel{x + f.m.u(400), by, f.m.u(260), bh};
+                        draw_button(f, cancel, "Cancel", m_focus == 1, Tone::Neutral);
+                        f.hit(cancel, 1);
+                        m_resultButtons = 2;
+                        return;
+                    }
+                    if (needsSignIn)
+                    {
+                        const Rect r{x, by, f.m.u(380), bh};
+                        draw_button(f, r, "Sign in to Drive", m_focus == 0, Tone::Accent);
+                        f.hit(r, 0);
+                        x += f.m.u(400);
+                    }
+                    const Rect done{x, by, f.m.u(240), bh};
+                    draw_button(f, done, "Done", m_focus == (needsSignIn ? 1 : 0), needsSignIn ? Tone::Neutral : Tone::Accent);
+                    f.hit(done, needsSignIn ? 1 : 0);
+                    m_resultButtons = needsSignIn ? 2 : 1;
+                }
+
+                void key(Ctx &ctx, Key k) override
+                {
+                    if (m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing)
+                    {
+                        if (k == Key::Back && m_state == State::Checking) { ctx.nav.pop(); }
+                        return;
+                    }
+                    const int count = (m_state == State::Preview || m_state == State::AskLock) ? 2 : (m_state == State::Conflict ? 3 : m_resultButtons);
+                    if (k == Key::Left || k == Key::Up) { m_focus = std::max(0, m_focus - 1); }
+                    else if (k == Key::Right || k == Key::Down) { m_focus = std::min(count - 1, m_focus + 1); }
+                    else if (k == Key::Accept) { choose(ctx, m_focus); }
+                    else if (k == Key::Back) { if (m_state == State::Preview || m_state == State::Conflict || m_state == State::Result || m_state == State::AskLock) { ctx.nav.pop(); } }
+                }
+                void hit(Ctx &ctx, int id) override
+                {
+                    if (m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing) { return; }
+                    m_focus = id;
+                    choose(ctx, id);
+                }
+
+                void update(Ctx &ctx, float) override
+                {
+                    if (m_state == State::Checking)
+                    {
+                        if (!m_started && !ctx.worker.busy())
+                        {
+                            if (ctx.auto_sync.other_busy())
+                            {
+                                // The background job is syncing a save right now; two processes must not touch it together.
+                                m_started = true; m_ok = false; m_state = State::Result; m_focus = 0; m_resultButtons = 1;
+                                m_message = "The background job is syncing right now. Wait a few seconds and try again.";
+                                ctx.model.dirty = true;
+                            }
+                            else { begin_check(ctx); }
+                        }
+                        if (m_checkShared)
+                        {
+                            std::lock_guard<std::mutex> lock(m_checkShared->mutex);
+                            if (m_checkShared->finished && !m_checkShared->done.empty()) { got_check(ctx, m_checkShared->done.back().second); m_checkShared.reset(); }
+                        }
+                    }
+                    else if (m_state == State::Working && m_exec && m_retryExecute)
+                    {
+                        if (!ctx.worker.busy()) { m_retryExecute = !start_execute(ctx, m_job, m_check.plan, m_resolution, m_exec); }
+                    }
+                    else if (m_state == State::Working && m_exec)
+                    {
+                        std::lock_guard<std::mutex> lock(m_exec->mutex);
+                        if (m_exec->finished)
+                        {
+                            m_ok      = m_exec->outcome.ok;
+                            m_message = m_exec->outcome.message + (m_exec->outcome.ok || m_exec->cloudError.empty() ? "" : " (" + m_exec->cloudError + ")");
+                            ctx.model.add_log((m_ok ? "Sync ok: " : "Sync failed: ") + m_id + ": " + m_message + (m_exec->outcome.timing.empty() ? std::string() : " (" + m_exec->outcome.timing + ")"));
+                            m_state = State::Result;
+                            m_focus = 0;
+                            m_exec.reset();
+                            if (m_play) { m_playAnyway = !m_ok; }
+                            if (m_ok)
+                            {
+                                ctx.model.revision++; note_download_proven(ctx);
+                                const GameEntry *done = ctx.model.find(m_id);
+                                const std::string name = done ? done->recipe.name : m_id;
+                                const bool down = m_check.kind == StatusKind::Download || m_resolution == gss::Resolution::CloudActive;
+                                ctx.model.add_activity(down ? name + " updated from Drive" : name + " saved to Drive");
+                            }
+                            ctx.model.dirty = true;
+                            if (m_play && m_ok) { begin_play(ctx); }   // the saves are as they should be: on to the game
+                        }
+                    }
+                    else if (m_state == State::Starting) { update_starting(ctx); }
+                    else if (m_state == State::Playing) { update_playing(ctx); }
+                    else if (m_state == State::Finishing) { update_finishing(ctx); }
+                }
+
+            private:
+                enum class State { Checking, Preview, Conflict, Working, Result, AskLock, Starting, Playing, Finishing };
+
+                // Carryover's play session: the cover and the name, the three steps (Sync saves, Play, Upload saves) with the current one marked, and what is happening.
+                void draw_session(Frame &f, Rect content, Ctx &ctx, const GameEntry &game, int step, const std::string &headline, const std::string &note)
+                {
+                    Canvas &c = f.canvas;
+                    const Size size = size_class(c);
+                    const int cx = content.x + content.w / 2;
+                    const int posterH = std::min(content.h * (size == Size::Small ? 36 : 40) / 100, f.m.u(320)), posterW = posterH * 2 / 3;
+                    int y = content.y + f.m.u(size == Size::Small ? 8 : 18);
+                    draw_poster(c, {cx - posterW / 2, y, posterW, posterH}, cover_of(ctx.model, game.recipe.id), game.recipe.name, TextStyle{true, std::max(f.m.u(40), posterW / 3)}, f.m.u(8));
+                    y += posterH + f.m.u(8);
+                    const TextStyle nameStyle = f.m.large();
+                    const std::string name = c.fit(game.recipe.name, nameStyle, content.w - f.m.u(60));
+                    c.text(cx - c.text_width(name, nameStyle) / 2, y, name, nameStyle, f.theme.text);
+                    y += c.line_height(nameStyle) + f.m.u(8);
+                    // the steps
+                    const char *labels[3] = {"Sync saves", "Play", "Upload saves"};
+                    const TextStyle pillStyle = {true, f.m.u(20)};
+                    const int pillH = c.line_height(pillStyle) + f.m.u(10), gapP = f.m.u(10);
+                    int widths[3], total = 0;
+                    for (int i = 0; i < 3; ++i) { widths[i] = c.text_width(labels[i], pillStyle) + f.m.u(28); total += widths[i]; }
+                    total += 2 * gapP;
+                    int x = cx - total / 2;
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const Rect r{x, y, widths[i], pillH};
+                        const bool now = i == step, done = i < step;
+                        if (now) { c.fill_round(r, pillH / 2, f.theme.accent.with_alpha(60)); c.stroke_round(r, pillH / 2, std::max(1, f.m.u(2)), f.theme.accent); }
+                        else if (done) { c.fill_round(r, pillH / 2, f.theme.good.with_alpha(40)); }
+                        else { c.stroke_round(r, pillH / 2, 1, f.theme.line); }
+                        c.text(r.x + (r.w - c.text_width(labels[i], pillStyle)) / 2, r.y + (r.h - c.line_height(pillStyle)) / 2, labels[i], pillStyle, now ? f.theme.text : done ? f.theme.good : f.theme.text_dim);
+                        x += widths[i] + gapP;
+                    }
+                    y += pillH + f.m.u(10);
+                    // what is happening, centred under the steps: a small spinner, the sentence, and a quieter line under it
+                    const int spin = f.m.u(26);
+                    const std::string head = c.fit(headline, f.m.body(), content.w - 2 * f.m.u(24) - spin - f.m.u(10));
+                    const int headW = c.text_width(head, f.m.body()) + spin + f.m.u(10);
+                    const int hx = cx - headW / 2;
+                    draw_spinner(f, hx + spin / 2, y + c.line_height(f.m.body()) / 2, spin);
+                    c.text(hx + spin + f.m.u(10), y, head, f.m.body(), f.theme.text);
+                    y += c.line_height(f.m.body()) + f.m.u(4);
+                    const int noteW = content.w - 2 * f.m.u(32);
+                    const std::vector<std::string> noteLines = c.wrap(note, f.m.small(), noteW);
+                    for (size_t i = 0; i < noteLines.size() && i < 2; ++i)
+                    {
+                        std::string line = noteLines[i];
+                        if (i == 1 && noteLines.size() > 2) { line = c.fit(line + " " + noteLines[2], f.m.small(), noteW); }
+                        c.text(cx - c.text_width(line, f.m.small()) / 2, y + static_cast<int>(i) * c.line_height(f.m.small()), line, f.m.small(), f.theme.text_dim);
+                    }
+                }
+
+                // ---- playing: the sync above is "before playing"; these are the start, the wait and the end (play.hpp) ----
+                struct PlayShared
+                {
+                    std::mutex mutex;
+                    bool finished{false};
+                    bool ok{true};
+                    std::string error;
+                    PlayEnd end;
+                };
+
+                // The saves are ready: if another device has the game open, ask; else start.
+                void begin_play(Ctx &ctx)
+                {
+                    const gss::Plan &plan = m_check.plan;
+                    if (!m_lockAccepted && plan.carryover && plan.carryover->locked_elsewhere) { m_state = State::AskLock; m_focus = 1; ctx.model.dirty = true; return; }
+                    m_state = State::Starting;
+                    m_workStarted = false;
+                    m_playShared.reset();
+                    ctx.model.dirty = true;
+                }
+
+                void update_starting(Ctx &ctx)
+                {
+                    if (!m_workStarted)
+                    {
+                        if (ctx.worker.busy()) { return; }
+                        m_workStarted = true;
+                        // What to start is known before anything is taken: a game that cannot be started never gets a lock or a marker.
+                        const GameEntry *entry = ctx.model.find(m_id);
+                        std::string specError;
+                        if (!entry || !launch_spec_for(ctx.model, *entry, m_spec, specError))
+                        {
+                            m_playShared = std::make_shared<PlayShared>();
+                            m_playShared->ok = false; m_playShared->error = specError.empty() ? "This game has no way to be started from here yet." : specError; m_playShared->finished = true;
+                            m_specFailed = true;
+                            return;
+                        }
+                        m_playShared  = std::make_shared<PlayShared>();
+                        Model *model  = &ctx.model;
+                        auto job      = m_job;
+                        auto shared   = m_playShared;
+                        const bool detached = ctx.model.plat.launch_detached;
+                        ctx.worker.start([model, job, shared, detached]()
+                        {
+                            std::string error;
+                            const bool ok = play_begin(*model, *job, detached, error);
+                            std::lock_guard<std::mutex> lock(shared->mutex);
+                            shared->ok = ok; shared->error = error; shared->finished = true;
+                        });
+                        return;
+                    }
+                    bool ok = true;
+                    std::string error;
+                    {
+                        std::lock_guard<std::mutex> lock(m_playShared->mutex);
+                        if (!m_playShared->finished) { return; }
+                        ok = m_playShared->ok; error = m_playShared->error;
+                    }
+                    m_playShared.reset();
+                    const gss::LaunchSpec spec = m_spec;
+                    if (ok && !(ctx.model.plat.launch_start && ctx.model.plat.launch_start(spec, error))) { ok = false; if (error.empty()) { error = "The game could not be started."; } }
+                    if (!ok)
+                    {
+                        ctx.model.add_log("Play failed: " + m_id + ": " + error);
+                        m_ok = false; m_message = error; m_playAnyway = false; m_resultButtons = 1; m_focus = 0;
+                        play_marker_clear(ctx.model, m_id);   // nothing was started: the session is over (a lock taken stays until it is released by the next sync or goes stale)
+                        if (m_specFailed) { m_specFailed = false; m_state = State::Result; ctx.model.dirty = true; return; }   // nothing was taken, nothing to release
+                        m_cleanup = true;
+                        m_state = State::Finishing; m_workStarted = false;   // releases the lock; its result is not shown
+                        ctx.model.dirty = true;
+                        return;
+                    }
+                    ctx.model.add_log("Playing: " + m_id);
+                    if (ctx.model.plat.launch_detached)
+                    {
+                        // The system has taken over; this program ends or is left behind. The background program finishes the session when the game closes.
+                        m_ok = true; m_message = "The game is starting. Your saves go to Drive when you quit it."; m_state = State::Result; m_focus = 0; m_resultButtons = 1;
+                        ctx.model.quit = true;   // the system starts the game when this program has ended
+                        ctx.model.dirty = true;
+                        return;
+                    }
+                    m_playStart = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
+                    m_lastBeat  = m_playStart;
+                    m_state     = State::Playing;
+                    ctx.model.dirty = true;
+                }
+
+                void update_playing(Ctx &ctx)
+                {
+                    const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
+                    if (now - m_lastBeat >= 10)
+                    {
+                        // Tells the background program that someone is looking after this session.
+                        PlayMarker marker;
+                        if (play_marker_read(ctx.model, m_id, marker)) { marker.heartbeat = now; play_marker_write(ctx.model, marker); }
+                        m_lastBeat = now;
+                    }
+                    if (ctx.model.plat.launch_running && ctx.model.plat.launch_running()) { return; }
+                    if (ctx.model.plat.launch_ended) { ctx.model.plat.launch_ended(); }
+                    ctx.model.add_log("Game ended: " + m_id);
+                    m_state = State::Finishing; m_workStarted = false; m_cleanup = false;
+                    ctx.model.dirty = true;
+                }
+
+                void update_finishing(Ctx &ctx)
+                {
+                    if (!m_workStarted)
+                    {
+                        if (ctx.worker.busy()) { return; }
+                        m_workStarted = true;
+                        m_playShared  = std::make_shared<PlayShared>();
+                        Model *model  = &ctx.model;
+                        auto job      = m_job;
+                        auto shared   = m_playShared;
+                        ctx.worker.start([model, job, shared]()
+                        {
+                            PlayEnd end = play_finish(*model, *job);
+                            std::lock_guard<std::mutex> lock(shared->mutex);
+                            shared->end = end; shared->finished = true;
+                        });
+                        return;
+                    }
+                    PlayEnd end;
+                    {
+                        std::lock_guard<std::mutex> lock(m_playShared->mutex);
+                        if (!m_playShared->finished) { return; }
+                        end = m_playShared->end;
+                    }
+                    m_playShared.reset();
+                    if (!m_cleanup)
+                    {
+                        m_ok = end.ok && !end.offline && !end.conflict;
+                        m_message = end.message;
+                        const GameEntry *game = ctx.model.find(m_id);
+                        if (end.uploaded) { ctx.model.add_activity((game ? game->recipe.name : m_id) + " saved to Drive"); ctx.model.revision++; }
+                        ctx.model.add_log(std::string(m_ok ? "Play ended ok: " : "Play ended: ") + m_id + ": " + m_message + (end.timing.empty() ? std::string() : " (" + end.timing + ")"));
+                        m_playAnyway = false; m_resultButtons = 1; m_focus = 0;
+                    }
+                    m_state = State::Result;
+                    ctx.model.dirty = true;
+                }
+
+                // The first time a newer save from Drive has been put into a console's real game save from the app (the user is present and the
+                // save was read back afterwards), the background job may do this by itself from then on ("earned trust", see AutoSync::mode).
+                void note_download_proven(Ctx &ctx)
+                {
+                    const bool downloaded = m_check.kind == StatusKind::Download || m_resolution == gss::Resolution::CloudActive;
+                    if (!downloaded || ctx.model.config.get("download_proven").boolean(false)) { return; }
+                    const GameEntry *game = ctx.model.find(m_id);
+                    if (!game || !game->location) { return; }
+                    bool realSave = false;
+                    for (const std::string &path : game->location->paths) { if (path.compare(0, 7, "nxsave:") == 0) { realSave = true; } }
+                    if (!realSave) { return; }
+                    ctx.model.refresh_config();
+                    ctx.model.config.set("download_proven", true);
+                    ctx.model.save_config();
+                    ctx.model.add_log("A newer save from Drive was put into the real game save and checked. The background job may now do this by itself.");
+                }
+
+                std::string working_text() const
+                {
+                    if (m_resolution == gss::Resolution::Skip && m_check.kind == StatusKind::Upload) { return "Uploading to Drive..."; }
+                    if (m_check.kind == StatusKind::Download) { return "Downloading and checking the files..."; }
+                    return "Working...";
+                }
+
+                void begin_check(Ctx &ctx)
+                {
+                    GameEntry *game = ctx.model.find(m_id);
+                    if (!game) { return; }
+                    m_started = true;
+                    m_job     = std::make_shared<GameJob>(make_game_job(ctx.model, *game));
+                    // reuse the batch type from the home screen through a tiny local copy of the same pattern
+                    m_checkShared = std::make_shared<Shared>();
+                    Model *model  = &ctx.model;
+                    auto job      = m_job;
+                    auto shared   = m_checkShared;
+                    ctx.worker.start([model, job, shared]()
+                    {
+                        CheckResult r = run_check(*model, *job);
+                        std::lock_guard<std::mutex> lock(shared->mutex);
+                        shared->done.emplace_back(job->recipe.id, std::move(r));
+                        shared->finished = true;
+                    });
+                }
+
+                void got_check(Ctx &ctx, const CheckResult &r)
+                {
+                    m_check = r;
+                    apply_check(ctx.model, m_id, r);
+                    m_focus = 0;
+                    if (m_play)
+                    {
+                        if (!r.timing.empty()) { ctx.model.add_log("play " + m_id + ": looked at Drive and this device " + r.timing); }
+                        // On the way to a game: what is only an upload is left to the end of the session, a newer save from Drive is downloaded first (a backup is made),
+                        // a conflict is the player's to settle, and anything that cannot be looked at is the player's to decide (play without syncing, or not).
+                        switch (r.kind)
+                        {
+                            case StatusKind::Download: execute(ctx, gss::Resolution::Skip); return;
+                            case StatusKind::Conflict: m_state = State::Conflict; return;
+                            case StatusKind::Upload: case StatusKind::InSync: case StatusKind::Nothing: begin_play(ctx); return;
+                            default:
+                                m_ok = false; m_playAnyway = true; m_resultButtons = 2; m_state = State::Result;
+                                m_message = (r.detail.empty() ? std::string("Something went wrong.") : r.detail) + "\n\nYou can still play: the saves on this device are used as they are and uploaded when you are back online.";
+                                return;
+                        }
+                    }
+                    switch (r.kind)
+                    {
+                        case StatusKind::Upload: case StatusKind::Download: m_state = State::Preview; break;
+                        case StatusKind::Conflict: m_state = State::Conflict; break;
+                        case StatusKind::InSync: m_ok = true; m_message = "Everything is already in sync. Nothing needed to be done."; m_state = State::Result; break;
+                        case StatusKind::Nothing: m_ok = true; m_message = "There are no saves on this device or on Drive yet. Play the game and save, then sync again."; m_state = State::Result; break;
+                        default: m_ok = false; m_message = r.detail.empty() ? "Something went wrong." : r.detail; m_state = State::Result; break;
+                    }
+                }
+
+                void execute(Ctx &ctx, gss::Resolution resolution)
+                {
+                    m_resolution = resolution;
+                    m_exec       = std::make_shared<ExecuteShared>();
+                    m_state      = State::Working;
+                    ctx.model.add_log("Sync started: " + m_id);
+                    m_retryExecute = !start_execute(ctx, m_job, m_check.plan, resolution, m_exec);
+                }
+
+                void choose(Ctx &ctx, int index)
+                {
+                    if (m_state == State::Preview)
+                    {
+                        if (index == 0) { execute(ctx, gss::Resolution::Skip); } else { ctx.nav.pop(); }
+                    }
+                    else if (m_state == State::Conflict)
+                    {
+                        if (index == 1) { execute(ctx, gss::Resolution::LocalActive); }
+                        else if (index == 2) { execute(ctx, gss::Resolution::CloudActive); }
+                        else { ctx.nav.pop(); }   // "Decide later": the first answer, the one that changes nothing
+                    }
+                    else if (m_state == State::AskLock)
+                    {
+                        if (index == 0) { m_lockAccepted = true; begin_play(ctx); } else { ctx.nav.pop(); }
+                    }
+                    else if (m_state == State::Result)
+                    {
+                        if (m_playAnyway) { if (index == 0) { m_playAnyway = false; m_lockAccepted = true; begin_play(ctx); } else { ctx.nav.pop(); } }
+                        else if (m_resultButtons == 2 && index == 0) { ctx.nav.push(make_sign_in()); }
+                        else { ctx.nav.pop(); }
+                    }
+                }
+
+                void draw_conflict(Frame &f, Rect content, Ctx &ctx, const GameEntry &game)
+                {
+                    Canvas &c = f.canvas;
+                    const Size size = size_class(c);
+                    const int pad = f.m.u(size == Size::Small ? 14 : 32), gap = f.m.u(size == Size::Small ? 10 : 24);
+                    const int cardW = (content.w - pad * 2 - gap) / 2;
+                    // Carryover's prompt: what happened, that nothing is lost, then the two saves and the three answers (the first changes nothing).
+                    c.text(pad, content.y + f.m.u(10), c.fit("Save conflict: " + game.recipe.name, f.m.large(), content.w - 2 * pad), f.m.large(), f.theme.warn);
+                    const std::string why = "Saves changed both on this device and on Drive since the last sync. Choose which to keep. The other version is stored as a backup, so nothing is lost.";
+                    const int whyH = c.text_wrapped({pad, content.y + f.m.u(10) + c.line_height(f.m.large()) + f.m.u(4), content.w - 2 * pad, 3 * c.line_height(f.m.small())}, why, f.m.small(), f.theme.text_dim, size == Size::Small ? 2 : 3);
+                    const int top = content.y + f.m.u(10) + c.line_height(f.m.large()) + f.m.u(4) + whyH + f.m.u(10);
+                    const bool hasSummary = !m_check.plan.local_summary.empty() || !m_check.latest.summary_text.empty();
+                    const bool localAhead = gss::clearly_ahead(m_check.plan.local_summary.progress, m_check.latest.summary_progress);
+                    const bool cloudAhead = gss::clearly_ahead(m_check.latest.summary_progress, m_check.plan.local_summary.progress);
+                    // Without a progress comparison, the later change time is the only hint there is (clocks on different devices can differ, so it is
+                    // only said when the gap is clear, and it is worded as a time, not as "better").
+                    const double localTime = static_cast<double>(m_check.local_newest), cloudTime = m_check.latest.time;
+                    const bool localLater = !localAhead && !cloudAhead && gss::clearly_later(localTime, cloudTime);
+                    const bool cloudLater = !localAhead && !cloudAhead && gss::clearly_later(cloudTime, localTime);
+                    // The card is as tall as what it holds (text does not shrink on small screens); when the two buttons would not then fit
+                    // below it, the file count and the change time share one line.
+                    const int lh   = c.line_height(f.m.body()) + f.m.u(8);
+                    const int bh   = control_height(f, f.m.u(56), f.m.bold());
+                    auto cardHeight = [&](bool merge)
+                    {
+                        int need = f.m.u(16) + c.line_height(f.m.large()) + f.m.u(14) + (hasSummary ? lh : 0) + (merge ? 2 : 3) * lh + f.m.u(14);
+                        if (localAhead || cloudAhead || localLater || cloudLater) { need += c.line_height(f.m.small()) + f.m.u(20); }
+                        return need;
+                    };
+                    bool merge = false;
+                    if (top + cardHeight(false) + f.m.u(14) + bh + f.m.u(8) > content.bottom()) { merge = true; }
+                    const int cardH = cardHeight(merge);
+                    auto card = [&](int x, const std::string &head, const std::string &files, const std::string &changedIn, const std::string &from, const std::string &progress, const std::string &badge)
+                    {
+                        const std::string changed = merge ? files + "  -  " + changedIn : changedIn;
+                        const Rect r{x, top, cardW, cardH};
+                        draw_card(f, r, false);
+                        c.text(r.x + f.m.u(22), r.y + f.m.u(16), head, f.m.large(), f.theme.text);
+                        int y = r.y + f.m.u(16) + c.line_height(f.m.large()) + f.m.u(14);
+                        if (!badge.empty())
+                        {
+                            // Beside the heading when it fits, otherwise on a row of its own (small screens).
+                            const int badgeW = c.text_width(badge, f.m.small()) + f.m.u(36);
+                            if (c.text_width(head, f.m.large()) + badgeW + f.m.u(52) < r.w) { draw_badge(f, r.right() - f.m.u(18), r.y + f.m.u(16) + c.line_height(f.m.large()) / 2, badge, localLater || cloudLater ? Tone::Neutral : Tone::Good); }
+                            else
+                            {
+                                const int rowH = c.line_height(f.m.small()) + f.m.u(14);
+                                draw_badge(f, r.x + f.m.u(22) + badgeW, y - f.m.u(4) + rowH / 2, badge, localLater || cloudLater ? Tone::Neutral : Tone::Good);
+                                y += rowH + f.m.u(6);
+                            }
+                        }
+                        if (!progress.empty())
+                        {
+                            // How far the save has got, from the game's own file: the most useful thing for choosing.
+                            c.text(r.x + f.m.u(22), y, c.fit(progress, f.m.body(), r.w - f.m.u(44)), f.m.body(), f.theme.text);
+                            y += c.line_height(f.m.body()) + f.m.u(8);
+                        }
+                        for (const std::string &line : merge ? std::vector<std::string>{changed, from} : std::vector<std::string>{files, changed, from})
+                        {
+                            c.text(r.x + f.m.u(22), y, c.fit(line, f.m.body(), r.w - f.m.u(44)), f.m.body(), f.theme.text_dim);
+                            y += c.line_height(f.m.body()) + f.m.u(8);
+                        }
+                    };
+                    card(pad, "This device", std::to_string(m_check.local_files) + " files", "Changed " + format_time(static_cast<double>(m_check.local_newest)), "On " + ctx.model.device() + " (this one)", m_check.plan.local_summary.text, localAhead ? "Looks further along" : localLater ? "Changed more recently" : "");
+                    card(pad + cardW + gap, "Google Drive", std::to_string(m_check.latest.count) + " files", "Changed " + format_time(m_check.latest.time), "Saved on " + m_check.latest.device, m_check.latest.summary_text.empty() && !m_check.plan.local_summary.empty() ? std::string("No progress info (saved by an older version)") : m_check.latest.summary_text, cloudAhead ? "Looks further along" : cloudLater ? "Changed more recently" : "");
+                    const int by = top + cardH + f.m.u(14);
+                    const int gb = f.m.u(10), bw = (content.w - 2 * pad - 2 * gb) / 3;
+                    Rect later{pad, by, bw, bh}, a{pad + bw + gb, by, bw, bh}, b{pad + 2 * (bw + gb), by, bw, bh};
+                    draw_button(f, later, "Decide later", m_focus == 0, Tone::Neutral);
+                    draw_button(f, a, "Keep this device", m_focus == 1, Tone::Accent);
+                    draw_button(f, b, "Keep Drive's", m_focus == 2, Tone::Accent);
+                    f.hit(later, 0); f.hit(a, 1); f.hit(b, 2);
+                }
+
+                struct Shared
+                {
+                    std::mutex mutex;
+                    std::vector<std::pair<std::string, CheckResult>> done;
+                    bool finished{false};
+                };
+
+                std::string m_id;
+                std::string m_title{"Sync"};
+                State m_state{State::Checking};
+                int m_focus{0};
+                int m_resultButtons{1};
+                bool m_started{false};
+                bool m_ok{false};
+                std::string m_message;
+                CheckResult m_check;
+                gss::Resolution m_resolution{gss::Resolution::Skip};
+                std::shared_ptr<GameJob> m_job;
+                std::shared_ptr<Shared> m_checkShared;
+                std::shared_ptr<ExecuteShared> m_exec;
+                gss::LaunchSpec m_spec;         // what is started, made before the session begins
+                bool m_specFailed{false};
+                bool m_retryExecute{false};    // the sync could not be started yet (the worker was busy): started on a later frame
+                bool m_play{false};
+                bool m_playAnyway{false};      // the result offers "Play anyway"
+                bool m_lockAccepted{false};    // the player chose to play although another device has the game open
+                bool m_workStarted{false};
+                bool m_cleanup{false};         // the game could not be started: finishing only releases what was taken, and its result is not shown
+                double m_playStart{0}, m_lastBeat{0};
+                std::shared_ptr<PlayShared> m_playShared;
+        };
+
+        // ---- versions and restore ---------------------------------------------------------------------------------
+        struct VersionsShared
+        {
+            std::mutex mutex;
+            bool finished{false};
+            bool ok{true};
+            std::string problem;
+            std::vector<gss::VersionInfo> versions;
+            gss::Outcome restored;
+            bool restoreDone{false};
+            GameJob prepared;           // the job with its Carryover binding (a game kept in Carryover's layout), made while the list was loaded
+        };
+
+        class Versions : public Screen
+        {
+            public:
+                explicit Versions(std::string id) : m_id(std::move(id)) {}
+                std::string title(const Model &m) const override { return carryover_enabled(const_cast<Model &>(m)) ? "Older saves on Drive" : "Versions on Drive"; }
+                bool animated() const override { return m_loading || m_restoring; }
+                std::vector<Hint> hints(const Model &m) const override
+                {
+                    if (m_loading || m_restoring) { return {}; }
+                    return {hint(m, Key::Accept, "Restore"), hint(m, Key::Back, "Back")};
+                }
+
+                void draw(Frame &f, Rect content, Ctx &) override
+                {
+                    Canvas &c = f.canvas;
+                    const int pad = f.m.u(32);
+                    if (m_loading || m_restoring)
+                    {
+                        draw_spinner(f, content.w / 2, content.y + content.h / 2 - f.m.u(20), f.m.u(80));
+                        const std::string text = m_restoring ? "Restoring and checking the files..." : "Loading versions from Drive...";
+                        c.text((content.w - c.text_width(text, f.m.large())) / 2, content.y + content.h / 2 + f.m.u(40), text, f.m.large(), f.theme.text);
+                        return;
+                    }
+                    if (!m_problem.empty() || m_list.empty())
+                    {
+                        c.text_wrapped({pad, content.y + f.m.u(40), content.w - pad * 2, content.h}, m_problem.empty() ? (m_carryover ? "Drive has no older saves of this game yet. One is kept whenever a sync is about to replace a save." : "There are no versions on Drive for this game yet. Sync it first.") : m_problem, f.m.large(), f.theme.text);
+                        return;
+                    }
+                    const int rowH = f.m.u(108), gap = f.m.u(10);
+                    const int viewH = content.h - f.m.u(20);
+                    const int top   = m_focus * (rowH + gap);
+                    if (top < m_scroll) { m_scroll = top; }
+                    if (top + rowH > m_scroll + viewH) { m_scroll = top + rowH - viewH; }
+                    for (size_t i = 0; i < m_list.size(); ++i)
+                    {
+                        const gss::VersionInfo &v = m_list[i];
+                        const Rect r{pad, content.y + f.m.u(14) + static_cast<int>(i) * (rowH + gap) - m_scroll, content.w - pad * 2 - f.m.u(16), rowH};
+                        if (r.bottom() < content.y || r.y > content.bottom()) { continue; }
+                        draw_card(f, r, static_cast<int>(i) == m_focus);
+                        f.hit(r, static_cast<int>(i));
+                        c.text(r.x + f.m.u(24), r.y + f.m.u(10), "From " + (v.device.empty() ? std::string("unknown device") : v.device) + "  -  " + format_time(v.time), f.m.large(), f.theme.text);
+                        // How far the game had got: the thing that tells two versions apart.
+                        const int y2 = r.y + f.m.u(10) + c.line_height(f.m.large()) + f.m.u(4);
+                        c.text(r.x + f.m.u(24), y2, c.fit(v.summary.empty() ? std::to_string(v.count) + " files" : v.summary, f.m.body(), r.w - f.m.u(220)), f.m.body(), f.theme.text);
+                        if (!v.kept_reason.empty()) { c.text(r.x + f.m.u(24), y2 + c.line_height(f.m.body()) + f.m.u(2), c.fit("Kept safe: " + v.kept_reason, f.m.small(), r.w - f.m.u(220)), f.m.small(), f.theme.warn); }
+                        int right = r.right() - f.m.u(20);
+                        if (v.active) { right -= draw_badge(f, right, r.y + r.h / 2, "Active", Tone::Good) + f.m.u(10); }
+                        if (!v.kept_reason.empty()) { right -= draw_badge(f, right, r.y + r.h / 2, "Kept", Tone::Accent) + f.m.u(10); }
+                    }
+                    draw_scrollbar(f, {content.right() - f.m.u(20), content.y + f.m.u(14), f.m.u(8), content.h - f.m.u(28)}, static_cast<int>(m_list.size()) * (rowH + gap), viewH, m_scroll);
+                }
+
+                void key(Ctx &ctx, Key k) override
+                {
+                    if (m_loading || m_restoring) { return; }
+                    const int n = static_cast<int>(m_list.size());
+                    if (k == Key::Back) { ctx.nav.pop(); }
+                    else if (n == 0) { return; }
+                    else if (k == Key::Up) { m_focus = std::max(0, m_focus - 1); }
+                    else if (k == Key::Down) { m_focus = std::min(n - 1, m_focus + 1); }
+                    else if (k == Key::PageUp) { m_focus = std::max(0, m_focus - 5); }
+                    else if (k == Key::PageDown) { m_focus = std::min(n - 1, m_focus + 5); }
+                    else if (k == Key::Accept) { ask(ctx, m_focus); }
+                }
+                void hit(Ctx &ctx, int id) override { if (!m_loading && !m_restoring) { m_focus = id; ask(ctx, id); } }
+                void scroll(Ctx &, int dy) override { m_scroll = std::max(0, m_scroll + dy * 40); }
+
+                void update(Ctx &ctx, float) override
+                {
+                    if (!m_started && !ctx.worker.busy()) { load(ctx); }
+                    if (m_shared)
+                    {
+                        std::lock_guard<std::mutex> lock(m_shared->mutex);
+                        if (m_loading && m_shared->finished)
+                        {
+                            m_loading = false;
+                            m_list    = m_shared->versions;
+                            std::reverse(m_list.begin(), m_list.end());
+                            m_problem = m_shared->ok ? "" : m_shared->problem;
+                            ctx.model.dirty = true;
+                        }
+                        if (m_restoring && m_shared->restoreDone)
+                        {
+                            m_restoring = false;
+                            const gss::Outcome out = m_shared->restored;
+                            m_shared->restoreDone = false;
+                            ctx.model.add_log((out.ok ? "Restore ok: " : "Restore failed: ") + out.message);
+                            if (out.ok) { ctx.model.revision++; m_started = false; }
+                            ctx.nav.push(make_message(out.ok ? "Restored" : "That did not work", out.message, out.ok ? Tone::Good : Tone::Warn));
+                        }
+                    }
+                }
+
+            private:
+                void load(Ctx &ctx)
+                {
+                    GameEntry *game = ctx.model.find(m_id);
+                    if (!game) { return; }
+                    m_started = true;
+                    m_loading = true;
+                    m_carryover = carryover_enabled(ctx.model);
+                    m_job     = std::make_shared<GameJob>(make_game_job(ctx.model, *game));
+                    m_shared  = std::make_shared<VersionsShared>();
+                    Model *model = &ctx.model;
+                    auto job = m_job;
+                    auto shared = m_shared;
+                    ctx.worker.start([model, job, shared]()
+                    {
+                        std::string problem;
+                        gss::VersionInfo unused;
+                        (void)unused;
+                        std::vector<gss::VersionInfo> versions;
+                        bool ok = true;
+                        if (!model->plat.cloud->signed_in()) { ok = false; problem = "Sign in to " + model->plat.cloud->name() + " first."; }
+                        else if (auto cloud = model->plat.cloud->open(problem))
+                        {
+                            // A game in Carryover's layout is bound to its game in the shared library first (that gives it its cloud folder and its slot).
+                            shared->prepared = *job;
+                            std::string prepareError;
+                            if (carryover_enabled(*model) && !carryover_prepare(*model, shared->prepared, cloud.get(), prepareError)) { ok = false; problem = prepareError; }
+                            else
+                            {
+                                gss::Sync sync(gss::Adapters{model->plat.files, cloud.get(), nullptr, model->plat.clock, model->plat.codec}, shared->prepared.dataDir, shared->prepared.settings);
+                                const gss::GameTarget target{&shared->prepared.recipe, shared->prepared.recipe.find_location(shared->prepared.locationId), shared->prepared.root, shared->prepared.binding.get()};
+                                sync.versions(target, versions);
+                                if (!cloud->last_error().empty() && versions.empty()) { ok = false; problem = cloud->last_error(); }
+                            }
+                        }
+                        else { ok = false; }
+                        std::lock_guard<std::mutex> lock(shared->mutex);
+                        shared->ok = ok; shared->problem = problem; shared->versions = versions; shared->finished = true;
+                    });
+                }
+
+                void ask(Ctx &ctx, int index)
+                {
+                    if (index < 0 || index >= static_cast<int>(m_list.size())) { return; }
+                    const gss::VersionInfo v = m_list[static_cast<size_t>(index)];
+                    if (v.active) { ctx.nav.push(make_message("Already the active save", "This version is already the one every device uses.", Tone::Neutral)); return; }
+                    const std::string name = v.name;
+                    ctx.nav.push(make_dialog(m_carryover ? "Restore this older save?" : "Restore this version?",
+                                             m_carryover ? "The save from " + format_time(v.time) + " (" + v.device + ") replaces the one on Drive and on every device. What Drive has now is backed up first, so you can undo this, and what this device has is kept as a safety copy."
+                                                         : "The save from " + format_time(v.time) + " (" + v.device + ") becomes the active save on every device. A backup of the saves on this device is made first.",
+                                             {{"Cancel", Tone::Neutral}, {"Restore", Tone::Warn}},
+                                             [this, name](Ctx &c, int choice) { if (choice == 1) { restore(c, name); } }, Tone::Warn));
+                }
+
+                void restore(Ctx &ctx, const std::string &version)
+                {
+                    GameEntry *game = ctx.model.find(m_id);
+                    if (!game || ctx.worker.busy()) { return; }
+                    m_restoring = true;
+                    auto job     = m_job;
+                    auto shared  = m_shared;
+                    Model *model = &ctx.model;
+                    ctx.worker.start([model, job, shared, version]()
+                    {
+                        gss::Outcome out;
+                        std::string problem;
+                        auto cloud = model->plat.cloud->open(problem);
+                        if (!cloud) { out.ok = false; out.message = problem; }
+                        else
+                        {
+                            const GameJob &use = shared->prepared.recipe.id.empty() ? *job : shared->prepared;
+                            gss::Sync sync(gss::Adapters{model->plat.files, cloud.get(), nullptr, model->plat.clock, model->plat.codec}, use.dataDir, use.settings);
+                            gss::GameTarget target{&use.recipe, use.recipe.find_location(use.locationId), use.root, use.binding.get()};
+                            out = sync.restore(target, version);
+                        }
+                        std::lock_guard<std::mutex> lock(shared->mutex);
+                        shared->restored = out; shared->restoreDone = true;
+                    });
+                }
+
+                std::string m_id;
+                bool m_started{false}, m_loading{false}, m_restoring{false}, m_carryover{false};
+                int m_focus{0}, m_scroll{0};
+                std::string m_problem;
+                std::vector<gss::VersionInfo> m_list;
+                std::shared_ptr<GameJob> m_job;
+                std::shared_ptr<VersionsShared> m_shared;
+        };
+    } // namespace
+
+    std::unique_ptr<Screen> make_sync(const std::string &id) { return std::make_unique<SyncScreen>(id); }
+    std::unique_ptr<Screen> make_play(const std::string &id) { return std::make_unique<SyncScreen>(id, true); }
+    std::unique_ptr<Screen> make_versions(const std::string &id) { return std::make_unique<Versions>(id); }
+} // namespace gssui

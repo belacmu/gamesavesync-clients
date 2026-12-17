@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "insaniquarium",
+  "name": "Insaniquarium Deluxe",
+  "links": {
+    "steam": 3320
+  },
+  "locations": [
+    {
+      "id": "switch-nx",
+      "platform": "switch",
+      "app": "insaniquarium_nx",
+      "paths": [
+        "sdmc:/switch/insaniquarium/userdata"
+      ],
+      "include": [
+        "*.dat"
+      ],
+      "exclude": [],
+      "version": "1.0.0",
+      "status": "verified",
+      "status_note": "Round trip Mac to Drive to Switch and back, byte for byte"
+    },
+    {
+      "id": "mac-portable",
+      "platform": "mac",
+      "app": "Insaniquarium Portable",
+      "paths": [
+        "~/Library/Application Support/InsaniquariumPortable/userdata"
+      ],
+      "include": [
+        "*.dat"
+      ],
+      "exclude": [],
+      "version": "0.5",
+      "status": "verified",
+      "status_note": "Synced through Drive with the Switch version"
+    },
+    {
+      "id": "knulli-port",
+      "platform": "knulli",
+      "app": "insaniquarium-port (PortMaster, SaMeiers)",
+      "paths": [
+        "/userdata/roms/ports/insaniquarium/conf",
+        "/roms/ports/insaniquarium/conf",
+        "/userdata/roms/ports/insaniquarium/userdata",
+        "/roms/ports/insaniquarium/userdata"
+      ],
+      "include": [
+        "*.dat",
+        "*/*.dat",
+        "*/*/*.dat"
+      ],
+      "exclude": [],
+      "version": "",
+      "notes": "Suggested path is a guess from how PortMaster ports are laid out; not yet checked on a device. Use --path or the folder chooser if it differs. Format equality with the PC game is assumed, not tested.",
+      "status": "guess",
+      "status_note": "From the PortMaster script: the port sets XDG_CONFIG_HOME to its conf folder and keeps profiles there. The exact file names and subfolder are not confirmed; run probe.sh on the device after playing once."
+    },
+    {
+      "id": "baseos-port",
+      "platform": "baseos",
+      "app": "insaniquarium-port (PortMaster on BaseOS + NextUI)",
+      "paths": [
+        "/mnt/SDCARD/Roms/Ports (PORTS)/.ports/insaniquarium/conf/userdata",
+        "/mnt/SDCARD/Roms/Ports (PORTS)/.ports/insaniquarium/conf",
+        "/mnt/SDCARD/Roms/Ports (PORTS)/.ports/insaniquarium/userdata"
+      ],
+      "include": [
+        "*.dat",
+        "*/*.dat",
+        "*/*/*.dat"
+      ],
+      "exclude": [],
+      "version": "",
+      "notes": "Suggested path is a guess from how PortMaster ports are laid out; not yet checked on a device. Use --path or the folder chooser if it differs. Format equality with the PC game is assumed, not tested.",
+      "status": "partial",
+      "status_note": "The port reads and writes its profiles and high scores in conf/userdata (users.dat, user1.dat, sim1.dat, highscores.dat); only its registry.json lives in conf/PopCap/Insaniquarium. Confirmed 2026-11-29 on the device: files synced into conf/PopCap/Insaniquarium/userdata (the earlier guess) were never loaded, the game made its own player there. The game starts from the app through PortMaster's launcher.",
+      "launch": {
+        "exe": "/mnt/SDCARD/Emus/h700/PORTS.pak/launch.sh",
+        "args": "\"/mnt/SDCARD/Roms/Ports (PORTS)/Insaniquarium Deluxe.sh\""
+      },
+      "processes": [
+        "cmdline:Ports (PORTS)/Insaniquarium Deluxe.sh"
+      ]
+    }
+  ],
+  "transforms": [],
+  "notes": "Switch port userdata loaded on the Mac port (0.5), tested by hand 2026-10-21. Mac to Switch not yet tested. Windows and Steam locations not recorded yet. Knulli location is an unverified guess.",
+  "revision": 6
+}

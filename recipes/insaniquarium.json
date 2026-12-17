@@ -1,0 +1,11 @@
+{
+  "id": "insaniquarium",
+  "name": "Insaniquarium Deluxe",
+  "include": ["*.dat"],
+  "exclude": [],
+  "saves": {
+    "mac": ["~/Library/Application Support/InsaniquariumPortable/userdata"],
+    "switch": ["sdmc:/switch/insaniquarium/userdata"]
+  },
+  "notes": "Settings live in registry.regemu (Mac) and pointer.cfg (Switch), outside userdata/, so they are never synced. Verified 2026-10-21: the Switch port's userdata/ (users.dat, user1.dat, sim1.dat, highscores.dat) loads in Insaniquarium Portable 0.5 on the Mac with the profile, progress and saved tank intact. Mac to Switch is not yet tested."
+}
