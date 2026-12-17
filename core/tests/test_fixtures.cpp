@@ -12,6 +12,7 @@
 #include "../testsupport/memory.hpp"
 #include "../testsupport/zlibcodec.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
