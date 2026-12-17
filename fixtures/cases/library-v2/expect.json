@@ -1,0 +1,57 @@
+{
+  "about": "A catalog as Carryover 0.8.2 writes it while no device was forgotten: version 2, two games, launch settings and environment variables on the PC's entry.",
+  "library": {
+    "about": "A catalog as Carryover 0.8.2 writes it while no device was forgotten: version 2, two games, launch settings and environment variables on the PC's entry.",
+    "games": [
+      {
+        "devices": {
+          "pc-1": {
+            "args": "-windowed -nolog",
+            "deviceName": "Desktop",
+            "env": {
+              "LANG": "C",
+              "SDL_VIDEODRIVER": "x11"
+            },
+            "exe": "/usr/bin/stardew",
+            "launchMode": "direct",
+            "paths": {
+              "saves": "{home}/.config/StardewValley/Saves"
+            },
+            "workDir": "/opt/stardew"
+          }
+        },
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Stardew Valley",
+        "slots": [
+          "saves"
+        ],
+        "storeAppId": "413150"
+      },
+      {
+        "devices": {
+          "deck-1": {
+            "args": "",
+            "deviceName": "Steam Deck",
+            "env": null,
+            "exe": "",
+            "launchMode": "steamwrap",
+            "paths": {
+              "Saves": "{home}/celeste/Saves",
+              "Settings": "{home}/celeste/settings"
+            },
+            "workDir": ""
+          }
+        },
+        "id": "22222222-2222-4222-8222-222222222222",
+        "name": "Celeste",
+        "slots": [
+          "Saves",
+          "Settings"
+        ],
+        "storeAppId": ""
+      }
+    ],
+    "readOnly": false,
+    "version": 2
+  }
+}

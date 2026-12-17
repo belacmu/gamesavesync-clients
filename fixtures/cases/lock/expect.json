@@ -1,0 +1,42 @@
+{
+  "about": "The Steam Deck holds the lock since 2026-12-01T10:00:00Z. A lock is honoured for 12 hours; the device that took it is never blocked by it.",
+  "current": {
+    "device": "pc-1",
+    "deviceName": "Desktop",
+    "files": {
+      "saves/slot.sav": {
+        "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        "size": 1
+      }
+    },
+    "format": 0
+  },
+  "game": "game1",
+  "lock": {
+    "device": "deck-1",
+    "deviceName": "Steam Deck",
+    "since": "2026-12-01T10:00:00Z"
+  },
+  "lockChecks": [
+    {
+      "atHoursAfterSince": 1,
+      "blocked": true,
+      "device": "pc-1"
+    },
+    {
+      "atHoursAfterSince": 11.9,
+      "blocked": true,
+      "device": "pc-1"
+    },
+    {
+      "atHoursAfterSince": 12.1,
+      "blocked": false,
+      "device": "pc-1"
+    },
+    {
+      "atHoursAfterSince": 1,
+      "blocked": false,
+      "device": "deck-1"
+    }
+  ]
+}

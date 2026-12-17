@@ -54,6 +54,11 @@ cp core/tools/carryover/rclone_interop_test.go "$WORK/src/internal/cloudsync/clo
 export GSS_INTEROP_BIN="$ROOT/core/build/interop_driver" GSS_RECIPE="$ROOT/recipes/draft/stardew-valley.v1.json" GSS_DIFF_SEEDS="${DIFF_SEEDS:-200}"
 status=0
 ( cd "$WORK/src" && go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS' && go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLaunchInteropWithGSS' && go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS ) || status=1
+# Fresh fixture cases from that version's engine, read by our core (fixtures/README.md)
+if [ $status = 0 ]; then
+  cp fixtures/generate_fixtures_test.go "$WORK/src/internal/cloudsync/syncer/"
+  ( cd "$WORK/src" && GSS_FIXTURE_OUT="$WORK/fixtures" go test -count=1 ./internal/cloudsync/syncer -run TestGenerateFixtures ) && ( cd core && GSS_FIXTURE_DIR="$WORK/fixtures" make test 2>&1 | grep -E "FAIL|shared fixtures|checks," ) || status=1
+fi
 git -C "$DIR" worktree remove --force "$WORK/src" 2>/dev/null || true
 if [ $status = 0 ]; then echo "== PASS: our port agrees with $REF. Update PIN in this script and the pin in UPSTREAM.md."; else echo "== FAIL: read the first disagreement above: it says what Carryover now does differently (or what we got wrong)."; fi
 exit $status

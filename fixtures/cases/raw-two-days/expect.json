@@ -1,0 +1,36 @@
+{
+  "about": "A PC (Carryover 0.8.2) plays two days. The cloud holds day 2 as plain files; the first upload was backed up before the second replaced it.",
+  "backups": [
+    {
+      "deviceName": "Desktop",
+      "entries": {
+        "manifest.json": "de89f90c48b0e8524ae260038fef18f57ebccef81ca0288bd2651e80749d4b99",
+        "saves/Farm 1/Farm 1": "fa39131b294072be3f3c7772ab67470829cde4e1a6fdd705012c45d275b12b6b",
+        "saves/Farm 1/SaveGameInfo": "3478f5a1fe6a55e4793e9d2e4d996284ccbcac277138c4550f96ff46177a73c4"
+      },
+      "kind": "cloud",
+      "name": "20261217T152236.406Z_Desktop_cloud",
+      "pinned": false
+    }
+  ],
+  "current": {
+    "device": "pc-1",
+    "deviceName": "Desktop",
+    "files": {
+      "saves/Farm 1/Farm 1": {
+        "sha256": "cda4f29e3028683684ca26a01769f156b6081984ca5e1f807c6f7a204f2b716e",
+        "size": 72
+      },
+      "saves/Fårm 2/slot (2).xml": {
+        "sha256": "2a31f44da4bd7decbbd3ddfd1a37ae04d02ec665e2c2688816ccc65631586ed1",
+        "size": 4
+      },
+      "saves/empty.txt": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      }
+    },
+    "format": 0
+  },
+  "game": "game1"
+}

@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "revision": "750f61f1-d257-4376-95f5-366b8112a452",
+  "device": "pc-1",
+  "deviceName": "Desktop",
+  "time": "2026-12-17T15:22:36.489216Z",
+  "files": {
+    "saves/Farm 1/Farm 1": {
+      "size": 400000,
+      "sha256": "c0e4d5d86d2d67b788305414837f863bac9d1a84a81088db50929fa1e0ca472d",
+      "mtime": "2026-12-22T06:29:16.468Z",
+      "storedSize": 49711
+    },
+    "saves/Farm 1/SaveGameInfo": {
+      "size": 18,
+      "sha256": "f079beec28494fb41ef8435e9aedd26a7585358344863aa601ebe91331b0892d",
+      "mtime": "2026-12-17T15:22:54.469Z",
+      "storedSize": 31
+    },
+    "saves/Fårm 2/slot (2).xml": {
+      "size": 3000,
+      "sha256": "79d42ff5ecc44948bee2ae8351cd7eabc78181a1d964546952fec07167ee5d52",
+      "mtime": "2026-12-17T16:12:36.469Z",
+      "storedSize": 435
+    },
+    "saves/empty.txt": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mtime": "2026-12-17T15:22:36.468Z",
+      "storedSize": 13
+    }
+  }
+}

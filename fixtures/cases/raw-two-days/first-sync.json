@@ -1,0 +1,39 @@
+{
+  "about": "For each scenario: a device that has never synced game1 holds exactly these files (keys as in the cloud's manifest, \"saves/...\"); the action Carryover takes with the cloud in this case's cloud/ folder and no choice made.",
+  "scenarios": [
+    {
+      "action": "pull",
+      "local": {},
+      "scenario": 1,
+      "what": "nothing on the device"
+    },
+    {
+      "action": "none",
+      "local": {
+        "saves/Farm 1/Farm 1": "\u003cSaveGame\u003eday 2, a longer text so the two days differ in size\u003c/SaveGame\u003e",
+        "saves/Fårm 2/slot (2).xml": "\u003cx/\u003e",
+        "saves/empty.txt": ""
+      },
+      "scenario": 2,
+      "what": "the same files as the cloud"
+    },
+    {
+      "action": "conflict",
+      "local": {
+        "saves/Farm 1/Farm 1": "\u003cSaveGame\u003eanother farm\u003c/SaveGame\u003e",
+        "saves/Fårm 2/slot (2).xml": "\u003cx/\u003e",
+        "saves/empty.txt": ""
+      },
+      "scenario": 3,
+      "what": "one file different"
+    },
+    {
+      "action": "conflict",
+      "local": {
+        "saves/Other/file": "x"
+      },
+      "scenario": 4,
+      "what": "only a file the cloud does not have"
+    }
+  ]
+}

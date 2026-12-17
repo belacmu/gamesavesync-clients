@@ -1,0 +1,13 @@
+{
+  "revision": "60586e29-8fb9-4798-87ac-755356f7df55",
+  "device": "pc-1",
+  "deviceName": "Desktop",
+  "time": "2026-12-17T15:22:36.580568Z",
+  "files": {
+    "saves/slot.sav": {
+      "size": 1,
+      "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+      "mtime": "2026-12-17T15:22:37.577Z"
+    }
+  }
+}

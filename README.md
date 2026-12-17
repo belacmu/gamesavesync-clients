@@ -17,6 +17,7 @@ Written in C++ from Carryover's documented cloud layout. No Carryover source is 
 ## Building and checking
 - **Core tests** (the part Carryover's layout is checked against; needs only `clang++`, `make` and zlib): `cd core && make test`. On Linux add `ASAN_OPTIONS=detect_leaks=0`.
 - **Everything that needs no device**: `sh tools/check-all.sh quick` on a Mac (about 90 s), or `DEVKITPRO=/opt/devkitpro sh tools/check-all.sh` for the full run with the Switch cross-compile and the handheld containers (needs [devkitPro](https://devkitpro.org) and Docker; about 5 minutes).
+- **Shared fixtures**: `fixtures/` holds cloud folders written by Carryover's own engine, with what a client must read in each (see `fixtures/README.md`); `core/tests/test_fixtures.cpp` checks ours against them.
 - **Carryover's engine as referee**: `RUN=1 sh tools/upstream-check.sh` copies the Go tests in `core/tools/carryover/` into a checkout of Carryover and runs them (needs Go).
 - **Switch**: `cd shells/switch-gui && make`, `cd ../switch-sysmodule && make`, `cd ../switch-overlay && make` (devkitPro; the overlay also needs [libtesla](https://github.com/WerWolv/libtesla) cloned into `shells/switch-overlay/libtesla`). `sh tools/package-switch.sh` puts them in `dist/switch`.
 - **Handheld**: `sh shells/linux-sdl/build-arm64.sh` (Docker; builds for 64-bit ARM Linux with the same libc as BaseOS), then `sh shells/linux-sdl/package.sh`.

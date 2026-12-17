@@ -1,0 +1,13 @@
+{
+  "revision": "e919219c-7fde-486c-b174-3440e95805d1",
+  "device": "phone-1",
+  "deviceName": "Phone",
+  "time": "2026-12-17T15:22:36.566799Z",
+  "files": {
+    "saves/slot.sav": {
+      "size": 11,
+      "sha256": "849380462b936fe687c20316df4c9e5c58faf3fabf6131fe30dae813ead63e68",
+      "mtime": "2026-12-17T15:22:47.552Z"
+    }
+  }
+}
