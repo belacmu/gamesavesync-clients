@@ -804,6 +804,37 @@ int main()
         withArgs.load();
         const GameEntry *g3 = withArgs.find("insaniquarium");
         check(g3 && g3->location && g3->location->launch.args == "-windowed" && g3->location->launch.exe == "/switch/insaniquarium/insaniquarium.nro", "the arguments are kept with the program: " + (g3 && g3->location ? g3->location->launch.args : std::string("(none)")));
+        // environment variables: add one (a name, then a value), see it kept with the rest, change it, remove it
+        sw.press(Key::Down); sw.press(Key::Down); sw.press(Key::Down); sw.press(Key::Down);   // Working directory, Wait for process, the heading, Add a variable
+        sw.press(Key::Accept);
+        sw.wait(300);
+        check(sw.app->screen_depth() == 4, "a new variable asks for its name");
+        for (const char c : std::string("SDL_VIDEODRIVER")) { sw.app->handle(Event::text(static_cast<uint32_t>(c))); }
+        sw.press(Key::Accept);
+        sw.wait(500);
+        check(sw.app->screen_depth() == 4, "then for its value");
+        for (const char c : std::string("x11")) { sw.app->handle(Event::text(static_cast<uint32_t>(c))); }
+        sw.press(Key::Accept);
+        sw.wait(500);
+        {
+            Model withEnv(sw.plat);
+            withEnv.load();
+            const GameEntry *ge = withEnv.find("insaniquarium");
+            check(ge && ge->location && ge->location->launch.env.count("SDL_VIDEODRIVER") == 1 && ge->location->launch.env.at("SDL_VIDEODRIVER") == "x11", "the variable is kept");
+            check(ge && ge->location && ge->location->launch.args == "-windowed" && ge->location->launch.exe == "/switch/insaniquarium/insaniquarium.nro", "with the rest of how the game starts");
+        }
+        check(sw.app->screen_depth() == 3, "back on the Edit page after adding a variable");
+        // the cursor is where "Add a variable" was, which is now the variable itself
+        sw.press(Key::Accept);
+        sw.wait(300);
+        sw.press(Key::Down); sw.press(Key::Accept);              // "Remove it"
+        sw.wait(500);
+        {
+            Model noEnv(sw.plat);
+            noEnv.load();
+            const GameEntry *ge = noEnv.find("insaniquarium");
+            check(ge && ge->location && ge->location->launch.env.empty() && ge->location->launch.args == "-windowed", "removing it leaves the other fields");
+        }
         // ... and a retail game or a HOME-menu shortcut is started by the console, by its title id
         sw.plat.list_titles = [](std::vector<TitleInfo> &out, std::string &) { out = {{"0100ABCD00000000", "Some Shop Game"}, {"0500000000000001", "Some Shortcut"}}; return true; };
         sw.kill(); sw.start();
@@ -1224,7 +1255,9 @@ int main()
         a.press(Key::Down); a.press(Key::Down);
         a.press(Key::Accept);
         a.wait(1500);
-        a.press(Key::Accept);                       // the newest (and only) older save
+        a.press(Key::Accept);                       // the newest (and only) older save: what to do with it
+        a.pump([&]() { return false; }, 200);
+        a.press(Key::Accept);                       // "Restore it"
         a.pump([&]() { return false; }, 200);
         a.press(Key::Right); a.press(Key::Accept);  // "Restore" in the question
         a.pump([&]() { return cloud_save(cloud) == "day 1" && a.save() == "day 1"; }, 8000);
@@ -1233,6 +1266,27 @@ int main()
         clock.time += 30;
         b.app->sync_now(); b.pump([&]() { return b.save() == "day 2"; }, 3000);   // it never saw day 2 (it was restored before it looked)
         check(b.save() == "day 1", "and the other device is in step with it");
+        // "Back up now" (X) on the same list: this device's saves become a pinned backup, and nothing else changes
+        auto manual_backups = [&]() { int n = 0; for (const auto &entry : cloud.data) { if (entry.first.find("_manual.zip") != std::string::npos) { ++n; } } return n; };
+        check(manual_backups() == 0, "no backup on request yet");
+        a.pump([&]() { return a.app->screen_depth() == 4; }, 5000);   // the "Restored" message
+        a.press(Key::Accept);
+        a.pump([&]() { return false; }, 1500);      // the list is read again
+        a.press(Key::Alt1);
+        a.pump([&]() { return manual_backups() == 1; }, 6000);
+        check(manual_backups() == 1, "X makes a backup of this device's saves on request");
+        check(cloud_save(cloud) == "day 1" && a.save() == "day 1", "which changes neither the cloud's save nor this device's");
+        a.pump([&]() { return a.app->screen_depth() == 4; }, 5000);   // the message
+        a.press(Key::Accept);
+        a.pump([&]() { return false; }, 1500);
+        // ... it can be unpinned and deleted from the list (the newest backup is the first row)
+        a.press(Key::Accept);                       // the newest backup: its options
+        a.pump([&]() { return false; }, 200);
+        a.press(Key::Down); a.press(Key::Down); a.press(Key::Accept);   // "Delete it"
+        a.pump([&]() { return false; }, 200);
+        a.press(Key::Right); a.press(Key::Accept);  // "Delete" in the question
+        a.pump([&]() { return manual_backups() == 0; }, 6000);
+        check(manual_backups() == 0, "a backup can be deleted from the list");
     }
 
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----

@@ -290,6 +290,39 @@ void test_carryover()
         CHECK(found);
     }
     {
+        // "Back up now": this device's saves as a pinned backup of kind "manual"; pin, unpin, delete; and a restore from it
+        World w;
+        w.diskA.put("/a/saves", "Farm/Farm", "day 1");
+        CHECK(w.sync(w.a, w.slotsA, Action::Push));
+        const Outcome none = w.b.back_up_now("stardew", w.slotsB);
+        CHECK(!none.ok);                                                   // nothing on device B: nothing to back up
+        const Outcome made = w.a.back_up_now("stardew", w.slotsA);
+        CHECK(made.ok && !made.changed_cloud && !made.changed_local);      // the cloud's saves and this device's are not touched
+        std::vector<Syncer::BackupInfo> list = w.a.list_backups("stardew");
+        std::string manual;
+        for (const Syncer::BackupInfo &b : list) { if (b.kind == "manual") { manual = b.name; CHECK(b.pinned && b.device == "Switch"); } }
+        CHECK(!manual.empty());
+        std::map<std::string, std::string> zip;
+        CHECK(read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", manual + ".zip"), zip) && zip["saves/Farm/Farm"] == "day 1" && zip.count("manifest.json") == 1);
+        // many pushes later it is still there (pinned), and a restore puts it back for every device
+        for (int i = 0; i < 6; ++i) { w.diskA.put("/a/saves", "Farm/Farm", "day " + std::to_string(i + 2)); w.clockA.time += 5; CHECK(w.sync(w.a, w.slotsA, Action::Push)); }
+        bool still = false;
+        for (const Syncer::BackupInfo &b : w.a.list_backups("stardew")) { if (b.name == manual) { still = b.pinned; } }
+        CHECK(still);
+        const Outcome restored = w.a.restore_backup("stardew", w.slotsA, manual);
+        CHECK(restored.ok);
+        CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Farm"), std::string("day 1"));
+        // unpin, then delete (twice: the second finds nothing)
+        std::string error;
+        CHECK(w.a.set_pinned("stardew", manual, false, error));
+        for (const Syncer::BackupInfo &b : w.a.list_backups("stardew")) { if (b.name == manual) { CHECK(!b.pinned); } }
+        CHECK(w.a.delete_backup("stardew", manual, error));
+        bool gone = true;
+        for (const Syncer::BackupInfo &b : w.a.list_backups("stardew")) { if (b.name == manual) { gone = false; } }
+        CHECK(gone);
+        CHECK(!w.a.delete_backup("stardew", manual, error));
+    }
+    {
         // "Keep this device's saves" over a cloud that is only newer (not a conflict) replaces saves this device never had: Carryover backs those up too, and so do we
         World w;
         w.diskA.put("/a/saves", "Farm/Farm", "day 1");

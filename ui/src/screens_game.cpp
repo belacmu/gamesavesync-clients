@@ -105,7 +105,7 @@ namespace gssui
         };
 
         // A game's Edit page, as Carryover's editor has it: a card for how this device launches the game (executable, arguments, and the advanced working directory and
-        // process to wait for) and one for where its saves are. Environment variables are not here yet.
+        // process to wait for, environment variables) and one for where its saves are.
         std::unique_ptr<Screen> make_game_edit(const std::string &name, const std::string &id)
         {
             return make_rows_screen("Edit " + name, [id](Ctx &ctx)
@@ -178,6 +178,49 @@ namespace gssui
                     rows.push_back({"Arguments", shown(now.args), true, ask("Arguments", &gss::carryover::LaunchConfig::args)});
                     rows.push_back({"Working directory", now.work_dir.empty() ? "the executable's folder" : now.work_dir, true, ask("Working directory", &gss::carryover::LaunchConfig::work_dir)});
                     rows.push_back({"Wait for process", shown(now.wait_process), true, ask("Process to wait for (when the executable is a launcher that exits at once)", &gss::carryover::LaunchConfig::wait_process)});
+                    // Environment variables, as Carryover's editor has them (a name and a value each; theirs is one KEY=value line per variable).
+                    rows.push_back({"Environment variables", now.env.empty() ? std::string("none") : std::string(), false, nullptr});
+                    for (const auto &[key, value] : now.env)
+                    {
+                        const std::string name = key;
+                        rows.push_back({name, value.empty() ? std::string("(empty)") : value, true, [id, now, processes, name](Ctx &c)
+                            {
+                                c.nav.push(make_choice_list(name, "What to do with this variable.", {"Change its value", "Remove it"}, -1,
+                                    [id, now, processes, name](Ctx &c1, int index)
+                                    {
+                                        if (index == 1)
+                                        {
+                                            gss::carryover::LaunchConfig next = now;
+                                            next.env.erase(name);
+                                            save_launch(c1, id, next, processes);
+                                        }
+                                        else if (index == 0)
+                                        {
+                                            const auto found = now.env.find(name);
+                                            c1.nav.push(make_text_input(name, found == now.env.end() ? std::string() : found->second, 200,
+                                                [id, now, processes, name](Ctx &c2, const std::string &text)
+                                                {
+                                                    gss::carryover::LaunchConfig next = now;
+                                                    next.env[name] = text;
+                                                    save_launch(c2, id, next, processes);
+                                                }));
+                                        }
+                                    }));
+                            }});
+                    }
+                    rows.push_back({"Add a variable", "", true, [id, now, processes](Ctx &c)
+                        {
+                            c.nav.push(make_text_input("Variable name", "", 60, [id, now, processes](Ctx &c1, const std::string &name)
+                                {
+                                    if (name.empty() || name.find('=') != std::string::npos) { c1.nav.push(make_message("Not a name", "A variable's name cannot be empty or hold an equals sign.", Tone::Warn)); return; }
+                                    c1.nav.push(make_text_input(name, "", 200, [id, now, processes, name](Ctx &c2, const std::string &value)
+                                        {
+                                            gss::carryover::LaunchConfig next = now;
+                                            next.env[name] = value;
+                                            save_launch(c2, id, next, processes);
+                                        }));
+                                }));
+                        }});
                     if (!now.empty())
                     {
                         rows.push_back({"Forget how it starts", "", true, [id](Ctx &c) { save_launch(c, id, gss::carryover::LaunchConfig{}, {}); }});

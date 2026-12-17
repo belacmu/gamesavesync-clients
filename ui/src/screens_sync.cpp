@@ -711,6 +711,7 @@ namespace gssui
                 std::vector<Hint> hints(const Model &m) const override
                 {
                     if (m_loading || m_restoring) { return {}; }
+                    if (carryover_enabled(const_cast<Model &>(m))) { return {hint(m, Key::Accept, "Options"), hint(m, Key::Alt1, "Back up now"), hint(m, Key::Back, "Back")}; }
                     return {hint(m, Key::Accept, "Restore"), hint(m, Key::Back, "Back")};
                 }
 
@@ -721,7 +722,7 @@ namespace gssui
                     if (m_loading || m_restoring)
                     {
                         draw_spinner(f, content.w / 2, content.y + content.h / 2 - f.m.u(20), f.m.u(80));
-                        const std::string text = m_restoring ? "Restoring and checking the files..." : "Loading versions from Drive...";
+                        const std::string text = m_restoring ? m_busyText : "Loading versions from Drive...";
                         c.text((content.w - c.text_width(text, f.m.large())) / 2, content.y + content.h / 2 + f.m.u(40), text, f.m.large(), f.theme.text);
                         return;
                     }
@@ -759,6 +760,7 @@ namespace gssui
                     if (m_loading || m_restoring) { return; }
                     const int n = static_cast<int>(m_list.size());
                     if (k == Key::Back) { ctx.nav.pop(); }
+                    else if (k == Key::Alt1 && m_carryover) { back_up_now(ctx); }
                     else if (n == 0) { return; }
                     else if (k == Key::Up) { m_focus = std::max(0, m_focus - 1); }
                     else if (k == Key::Down) { m_focus = std::min(n - 1, m_focus + 1); }
@@ -789,8 +791,9 @@ namespace gssui
                             const gss::Outcome out = m_shared->restored;
                             m_shared->restoreDone = false;
                             ctx.model.add_log((out.ok ? "Restore ok: " : "Restore failed: ") + out.message);
-                            if (out.ok) { ctx.model.revision++; m_started = false; }
-                            ctx.nav.push(make_message(out.ok ? "Restored" : "That did not work", out.message, out.ok ? Tone::Good : Tone::Warn));
+                            if (out.ok) { ctx.model.revision++; }
+                            m_started = false;   // the list is read again: a backup was added, pinned, deleted or restored
+                            ctx.nav.push(make_message(out.ok ? m_doneTitle : "That did not work", out.message, out.ok ? Tone::Good : Tone::Warn));
                         }
                     }
                 }
@@ -840,8 +843,30 @@ namespace gssui
                 {
                     if (index < 0 || index >= static_cast<int>(m_list.size())) { return; }
                     const gss::VersionInfo v = m_list[static_cast<size_t>(index)];
-                    if (v.active) { ctx.nav.push(make_message("Already the active save", "This version is already the one every device uses.", Tone::Neutral)); return; }
                     const std::string name = v.name;
+                    if (m_carryover)
+                    {
+                        const bool pinned = v.pinned;
+                        ctx.nav.push(make_choice_list("The save from " + format_time(v.time), v.device + (pinned ? "  -  kept until you remove it" : std::string()),
+                            {v.active ? "Restore it (it is already the active save)" : "Restore it", pinned ? "Let it be pruned (unpin)" : "Keep it (pin)", "Delete it"}, -1,
+                            [this, name, v, pinned](Ctx &c, int choice)
+                            {
+                                if (choice == 0)
+                                {
+                                    if (v.active) { c.nav.push(make_message("Already the active save", "This version is already the one every device uses.", Tone::Neutral)); return; }
+                                    c.nav.push(make_dialog("Restore this older save?", "The save from " + format_time(v.time) + " (" + v.device + ") replaces the one on Drive and on every device. What Drive has now is backed up first, so you can come back to it.",
+                                                           {{"Cancel", Tone::Neutral}, {"Restore", Tone::Warn}}, [this, name](Ctx &c2, int pick) { if (pick == 1) { restore(c2, name); } }, Tone::Warn));
+                                }
+                                else if (choice == 1) { change_pin(c, name, !pinned); }
+                                else if (choice == 2)
+                                {
+                                    c.nav.push(make_dialog("Delete this backup?", "The backup from " + format_time(v.time) + " is shared with all your devices and can't be recovered.",
+                                                           {{"Cancel", Tone::Neutral}, {"Delete", Tone::Warn}}, [this, name](Ctx &c2, int pick) { if (pick == 1) { remove(c2, name); } }, Tone::Warn));
+                                }
+                            }));
+                        return;
+                    }
+                    if (v.active) { ctx.nav.push(make_message("Already the active save", "This version is already the one every device uses.", Tone::Neutral)); return; }
                     ctx.nav.push(make_dialog(m_carryover ? "Restore this older save?" : "Restore this version?",
                                              m_carryover ? "The save from " + format_time(v.time) + " (" + v.device + ") replaces the one on Drive and on every device. What Drive has now is backed up first, so you can undo this, and what this device has is kept as a safety copy."
                                                          : "The save from " + format_time(v.time) + " (" + v.device + ") becomes the active save on every device. A backup of the saves on this device is made first.",
@@ -849,15 +874,20 @@ namespace gssui
                                              [this, name](Ctx &c, int choice) { if (choice == 1) { restore(c, name); } }, Tone::Warn));
                 }
 
-                void restore(Ctx &ctx, const std::string &version)
+                using Operation = std::function<gss::Outcome(gss::Sync &, const gss::GameTarget &)>;
+
+                // Runs one thing against the game's cloud folder on the worker (a restore, a backup, a pin, a delete), then shows its message and reads the list again.
+                void run(Ctx &ctx, const std::string &busyText, const std::string &doneTitle, Operation operation)
                 {
                     GameEntry *game = ctx.model.find(m_id);
                     if (!game || ctx.worker.busy()) { return; }
                     m_restoring = true;
+                    m_busyText  = busyText;
+                    m_doneTitle = doneTitle;
                     auto job     = m_job;
                     auto shared  = m_shared;
                     Model *model = &ctx.model;
-                    ctx.worker.start([model, job, shared, version]()
+                    ctx.worker.start([model, job, shared, operation]()
                     {
                         gss::Outcome out;
                         std::string problem;
@@ -868,15 +898,43 @@ namespace gssui
                             const GameJob &use = shared->prepared.recipe.id.empty() ? *job : shared->prepared;
                             gss::Sync sync(gss::Adapters{model->plat.files, cloud.get(), nullptr, model->plat.clock, model->plat.codec}, use.dataDir, use.settings);
                             gss::GameTarget target{&use.recipe, use.recipe.find_location(use.locationId), use.root, use.binding.get()};
-                            out = sync.restore(target, version);
+                            out = operation(sync, target);
                         }
                         std::lock_guard<std::mutex> lock(shared->mutex);
                         shared->restored = out; shared->restoreDone = true;
                     });
                 }
 
+                void restore(Ctx &ctx, const std::string &version)
+                {
+                    run(ctx, "Restoring and checking the files...", "Restored", [version](gss::Sync &sync, const gss::GameTarget &target) { return sync.restore(target, version); });
+                }
+                void back_up_now(Ctx &ctx)
+                {
+                    run(ctx, "Backing up the saves on this device...", "Backed up", [](gss::Sync &sync, const gss::GameTarget &target) { return sync.back_up_now(target); });
+                }
+                void change_pin(Ctx &ctx, const std::string &name, bool pinned)
+                {
+                    run(ctx, pinned ? "Keeping the backup..." : "Letting the backup go...", pinned ? "Kept" : "Unpinned", [name, pinned](gss::Sync &sync, const gss::GameTarget &target)
+                    {
+                        std::string error;
+                        const bool ok = sync.set_backup_pinned(target, name, pinned, error);
+                        return gss::Outcome{ok, false, false, ok ? (pinned ? "It is kept until you remove it." : "It can be pruned again, like the others.") : error, {}, {}};
+                    });
+                }
+                void remove(Ctx &ctx, const std::string &name)
+                {
+                    run(ctx, "Deleting the backup...", "Deleted", [name](gss::Sync &sync, const gss::GameTarget &target)
+                    {
+                        std::string error;
+                        const bool ok = sync.delete_backup(target, name, error);
+                        return gss::Outcome{ok, false, false, ok ? std::string("The backup is deleted on every device.") : error, {}, {}};
+                    });
+                }
+
                 std::string m_id;
                 bool m_started{false}, m_loading{false}, m_restoring{false}, m_carryover{false};
+                std::string m_busyText{"Restoring and checking the files..."}, m_doneTitle{"Restored"};
                 int m_focus{0}, m_scroll{0};
                 std::string m_problem;
                 std::vector<gss::VersionInfo> m_list;

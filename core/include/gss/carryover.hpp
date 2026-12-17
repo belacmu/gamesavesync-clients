@@ -183,6 +183,13 @@ namespace gss::carryover
             /// device's files are made to match, keeping a safety copy of what they were. Carryover's own restore ends in the same place.
             Outcome restore_backup(const std::string &game, const std::vector<Slot> &slots, const std::string &name);
 
+            /// Carryover's "Back up now": this device's saves, in the cloud's form, as a pinned backup of kind "manual". Never touches the cloud's saves or this device's.
+            Outcome back_up_now(const std::string &game, const std::vector<Slot> &slots);
+            /// Pins a backup (the pruning never deletes it) or lets it go. Nothing else changes.
+            bool set_pinned(const std::string &game, const std::string &name, bool pinned, std::string &error);
+            /// Deletes a backup for every device (and its pin).
+            bool delete_backup(const std::string &game, const std::string &name, std::string &error);
+
         private:
             Outcome push(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool pinBackup);
             Outcome pull(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool keepSafetyCopy);

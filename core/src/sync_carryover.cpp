@@ -185,10 +185,31 @@ namespace gss
             else if (it->kind == "local") { info.summary = "What this device had, before a download or a restore replaced it"; }
             else if (it->kind == "manual") { info.summary = "A backup made on request"; }
             else { info.summary = "A backup"; }
-            if (it->pinned) { info.kept_reason = "kept until you remove it"; }
+            if (it->pinned) { info.kept_reason = "kept until you remove it"; info.pinned = true; }
             out.push_back(std::move(info));
         }
         return true;
+    }
+
+    Outcome Sync::back_up_now(const GameTarget &target)
+    {
+        if (!target.carryover) { return Outcome{false, false, false, "Backing up on request needs Carryover's layout."}; }
+        const Release releaseWhenDone{m_adapters.files, target.root};
+        m_carryoverKeys[target.recipe->id] = target.carryover->key;
+        const carryover::Outcome outcome = carryover_syncer().back_up_now(target.carryover->key, {slot_of(target)});
+        return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
+    }
+
+    bool Sync::set_backup_pinned(const GameTarget &target, const std::string &name, bool pinned, std::string &error)
+    {
+        if (!target.carryover) { error = "Pinning needs Carryover's layout."; return false; }
+        return carryover_syncer().set_pinned(target.carryover->key, name, pinned, error);
+    }
+
+    bool Sync::delete_backup(const GameTarget &target, const std::string &name, std::string &error)
+    {
+        if (!target.carryover) { error = "Deleting a backup needs Carryover's layout."; return false; }
+        return carryover_syncer().delete_backup(target.carryover->key, name, error);
     }
 
     Outcome Sync::restore_carryover(const GameTarget &target, const std::string &version)

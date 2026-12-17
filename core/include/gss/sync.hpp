@@ -98,6 +98,7 @@ namespace gss
         int count{};
         bool active{};
         std::string kept_reason;  // non-empty if protected
+        bool pinned{};            // Carryover's layout: pinned, so the pruning never deletes it
         std::string summary;      // how far the game had got in this version ("Espresso, Winter, day 6, 32 h"), if the recipe can tell
     };
 
@@ -128,6 +129,10 @@ namespace gss
             bool versions(const GameTarget &target, std::vector<VersionInfo> &out);
             /// Emergency path: put an old version into this device and make it the active save everywhere.
             Outcome restore(const GameTarget &target, const std::string &version);
+            /// Carryover's layout only (anything else says so): "Back up now" (this device's saves, as a pinned backup), pin or unpin a backup, delete one for every device.
+            Outcome back_up_now(const GameTarget &target);
+            bool set_backup_pinned(const GameTarget &target, const std::string &name, bool pinned, std::string &error);
+            bool delete_backup(const GameTarget &target, const std::string &name, std::string &error);
 
             /// "Being played on this device" (Carryover's lock.json, honoured by every device for 12 hours): taken when a play session starts, released when it ends. A game
             /// kept in our own layout has no such lock: both return true and do nothing. Release only removes this device's own lock.

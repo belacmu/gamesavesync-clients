@@ -1205,16 +1205,72 @@ namespace gss::carryover
         const std::string manifestText = write_manifest(plain);
         if (!zip.begin_entry("manifest.json") || !zip.write(manifestText.data(), manifestText.size()) || !zip.end_entry()) { return give_up("could not write the backup"); }
         if (!zip.finish() || !writer->commit()) { error = "could not write the backup"; return false; }
-        if (pin)
-        {
-            std::vector<std::string> pinned;
-            backups(game, &pinned);
-            pinned.push_back(name);
-            Json list = Json::array();
-            for (const std::string &n : pinned) { list.push(n); }
-            if (!m_cloud.write(pins_path(game), list.dump(true))) { error = "could not keep the backup"; return false; }
-        }
+        if (pin && !set_pinned(game, name, true, error)) { return false; }
         return true;   // old backups are pruned by the caller once the whole sync has worked, not here: a sync that keeps failing makes a backup on every try
+    }
+
+    bool Syncer::set_pinned(const std::string &game, const std::string &name, bool pinned, std::string &error)
+    {
+        std::vector<std::string> pins;
+        backups(game, &pins);
+        const auto found = std::find(pins.begin(), pins.end(), name);
+        if (pinned == (found != pins.end())) { return true; }
+        if (pinned) { pins.push_back(name); } else { pins.erase(found); }
+        Json list = Json::array();
+        for (const std::string &n : pins) { list.push(n); }
+        if (!m_cloud.write(pins_path(game), list.dump(true))) { error = "could not keep the backup"; return false; }
+        return true;
+    }
+
+    bool Syncer::delete_backup(const std::string &game, const std::string &name, std::string &error)
+    {
+        const std::vector<std::string> names = backups(game);
+        if (std::find(names.begin(), names.end(), name) == names.end()) { error = "that backup is already gone"; return false; }
+        if (!set_pinned(game, name, false, error)) { return false; }
+        if (!m_cloud.remove(backups_dir(game) + "/" + name + ".zip")) { error = "could not delete the backup"; return false; }
+        return true;
+    }
+
+    Outcome Syncer::back_up_now(const std::string &game, const std::vector<Slot> &slots)
+    {
+        std::string error;
+        if (!check_slots(game, slots, error)) { return fail(error); }
+        Manifest local;
+        if (!scan(m_files, m_codec, slots, local, error)) { return fail(error); }
+        if (local.files.empty()) { return fail("This device has no saves to back up."); }
+        // The saves of this device in the cloud's form (what a restore puts back), as a pinned backup: written as the files stream past, nothing held whole.
+        const std::string name = backup_name(m_clock.now(), m_device.name, "manual");
+        std::unique_ptr<FileWriter> writer = m_cloud.begin_write(backups_dir(game) + "/" + name + ".zip");
+        if (!writer) { return fail("could not write the backup"); }
+        auto give_up = [&](const std::string &why) { writer->abort(); return fail(why); };
+        ZipStream zip(*writer, m_clock.now());
+        for (const auto &[key, want] : local.files)
+        {
+            const Slot *slot = nullptr;
+            for (const Slot &candidate : slots) { if (key.compare(0, candidate.key.size() + 1, candidate.key + "/") == 0) { slot = &candidate; break; } }
+            if (!slot) { return give_up("could not find the save location of " + key); }
+            const std::string rel = key.substr(slot->key.size() + 1);
+            std::unique_ptr<FileReader> reader = open_local(m_files, slot->root, rel);
+            if (!reader || !zip.begin_entry(key)) { return give_up("could not read " + key + " on this device"); }
+            Digest digest;
+            const ByteSink sink = [&digest, &zip](const char *data, size_t size) { digest.add(data, size); return zip.write(data, size); };
+            std::string streamError;
+            if (!stream_convert(slot->to_cloud, m_codec, rel, *reader, sink, streamError)) { return give_up("could not back up " + key + ": " + streamError); }
+            if (digest.size != want.size || digest.sum.hex() != want.sha256) { return give_up(key + " changed while it was being backed up; try again"); }
+            if (!zip.end_entry()) { return give_up("could not write the backup"); }
+        }
+        local.device      = m_device.id;
+        local.device_name = m_device.name;
+        local.time        = format_time(m_clock.now());
+        local.format      = 0;
+        local.revision    = new_revision(local);
+        for (auto &[key, info] : local.files) { info.stored = 0; }
+        const std::string manifestText = write_manifest(local);
+        if (!zip.begin_entry("manifest.json") || !zip.write(manifestText.data(), manifestText.size()) || !zip.end_entry()) { return give_up("could not write the backup"); }
+        if (!zip.finish() || !writer->commit()) { return fail("could not write the backup"); }
+        if (!set_pinned(game, name, true, error)) { return fail(error); }
+        Outcome out{true, false, false, "Backup saved and pinned: " + std::to_string(local.files.size()) + (local.files.size() == 1 ? " file." : " files.")};
+        return out;
     }
 
     std::vector<std::string> Syncer::backups(const std::string &game, std::vector<std::string> *pinned)
