@@ -925,7 +925,7 @@ namespace gss::carryover
                 }
                 return Outcome{true, false, false, "Already in sync."};
             }
-            case Action::Push: return push(game, slots, plan, wasConflict && resolution == Resolution::KeepLocal);
+            case Action::Push: return push(game, slots, plan, resolution == Resolution::KeepLocal && plan.action != Action::Push);   // forced over a conflict or a newer cloud: the cloud holds saves this device never had (Carryover's `overUnseen`)
             case Action::Pull: return pull(game, slots, plan, wasConflict && resolution == Resolution::KeepCloud);
         }
         return fail("unknown action");

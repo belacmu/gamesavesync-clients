@@ -289,6 +289,31 @@ void test_carryover()
         CHECK(found);
     }
     {
+        // "Keep this device's saves" over a cloud that is only newer (not a conflict) replaces saves this device never had: Carryover backs those up too, and so do we
+        World w;
+        w.diskA.put("/a/saves", "Farm/Farm", "day 1");
+        CHECK(w.sync(w.a, w.slotsA, Action::Push));
+        CHECK(w.sync(w.b, w.slotsB, Action::Pull));
+        w.diskB.put("/b/saves", "Farm/Farm", "B played");
+        w.clockB.time += 5;
+        CHECK(w.sync(w.b, w.slotsB, Action::Push));
+        Syncer noBackups{w.cloudA, w.diskA, w.clockA, Device{"dev-a", "Switch"}, "/state", 0};   // backups off (Carryover's default)
+        Plan plan; std::string error;
+        CHECK(noBackups.plan("stardew", w.slotsA, plan, error));
+        CHECK(plan.action == Action::Pull);                       // A did not change anything: the cloud is simply newer
+        const Outcome forced = noBackups.apply("stardew", w.slotsA, plan, Resolution::KeepLocal);
+        CHECK(forced.ok && forced.changed_cloud);
+        std::vector<std::string> pinned;
+        const std::vector<std::string> names = noBackups.backups("stardew", &pinned);
+        bool found = false;
+        for (const std::string &name : names)
+        {
+            std::map<std::string, std::string> zip;
+            if (read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm/Farm"] == "B played") { found = true; CHECK(std::find(pinned.begin(), pinned.end(), name) != pinned.end()); }
+        }
+        CHECK(found);
+    }
+    {
         World w;
         w.diskA.put("/a/saves", "Farm/Farm", "day 1");
         CHECK(w.sync(w.a, w.slotsA, Action::Push));

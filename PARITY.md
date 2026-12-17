@@ -70,3 +70,7 @@ ROM saves need a recipe that names the emulator (`"emulator": "RetroArch mGBA"`)
 
 ## How a new feature stays at parity
 Put the decision in `core/` or `ui/`. Give the platform a hook in `Platform` (`ui/include/gssui/app.hpp`) only for what it alone can do. Test the shared logic once, and run the container test (handheld) and the virtual Switch with it on. If a platform cannot do the hook, say so in the table above.
+
+## Backups: where we differ on purpose (audit of Carryover's Cloud layout, 2026-12-17)
+- Carryover backs up the cloud saves an upload replaces when this device never had them ("overUnseen": keeping this device's saves over a conflict **or** over a cloud that is only newer), also with backups off, as kind `conflict` (the last 5 kept). We do the same since 2026-12-17 (before, only a conflict did), but write it as kind `cloud` and **pin** it, so it is never pruned. A pinned backup stays until the player deletes it; Carryover's own prune rule would drop it. Carryover lists a `conflict` backup as a `cloud` one, so both read the same.
+- We do not read or write `covers/` (Carryover's own artwork). Covers come from Steam's public art on the device, else a generated poster.
