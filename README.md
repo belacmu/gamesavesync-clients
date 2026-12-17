@@ -19,5 +19,8 @@ Checks: `DEVKITPRO=/opt/devkitpro sh tools/check-all.sh` (needs Docker and devki
 ## Secrets
 Nothing in the source holds a login. The packaging scripts copy `private/google_client.json` and (optionally) a Carryover `rclone.conf` into the packages, so keep `private/` and `dist/` out of git and never share a package built with them.
 
+## License
+GPL-3.0, the same as Carryover (`LICENSE`). Third-party pieces keep their own licences: Roboto (Apache 2.0, `ui/src/fontdata.cpp`), the Ludusavi game manifest (MIT), stb_image, and the CA bundle.
+
 ## Status
 Work in progress. Not yet tried on every device; see `PARITY.md`.

@@ -16,4 +16,4 @@ These apps (Switch, Linux handheld) are **clients of Carryover** (github.com/akf
 - Checks: `DEVKITPRO=/opt/devkitpro sh tools/check-all.sh` (about 5 minutes; `quick` about 100 s). Package: `sh tools/package-switch.sh`.
 - Devices: Switch over `sh tools/console-session.sh push` (app closed on the console; login in `private/switch-ftp.conf`, never print it). Handheld: USB only for big files (adb, or USB storage mode); log changes in `~/Downloads/BaseOS-NextUI/DEVICE_CHANGES.md`.
 - Never upload the repack GTA Vice City game data to any device. Builds bundle Carryover's Google login: remove it before anything goes public.
-- Do not contact Carryover's developer without the owner's go-ahead and approval of the exact text.
+- The owner talks to Carryover's developer. Never write to him, or post an issue, without the owner's go-ahead and approval of the exact text.
