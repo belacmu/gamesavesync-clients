@@ -83,6 +83,8 @@ namespace gssui
     /// The way into a game: look at both sides as a sync does, then start it, wait, and save to Drive when it is over (see play.hpp).
     std::unique_ptr<Screen> make_play(const std::string &id);
     std::unique_ptr<Screen> make_versions(const std::string &id);
+    /// Carryover's Devices page, read only: this device and the other devices the shared library knows.
+    std::unique_ptr<Screen> make_devices();
     std::unique_ptr<Screen> make_add_game();
     /// The "where are the saves?" screen for a game that is already added, to pick another location or folder.
     std::unique_ptr<Screen> make_add_game_for(const std::string &gameId);

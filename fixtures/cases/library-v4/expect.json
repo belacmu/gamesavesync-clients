@@ -1,6 +1,24 @@
 {
   "about": "SYNTHETIC: version 4 does not exist yet. Carryover 0.8.2 refuses to open it. A reader must still list the games, must never write the file, and must keep it byte for byte.",
   "library": {
+    "devices": [
+      {
+        "emulators": 0,
+        "games": 1,
+        "id": "deck-1",
+        "lastSeen": "2026-12-17T15:52:16Z",
+        "name": "Steam Deck",
+        "platform": "linux"
+      },
+      {
+        "emulators": 0,
+        "games": 1,
+        "id": "pc-1",
+        "lastSeen": "2026-12-17T15:52:16Z",
+        "name": "Desktop",
+        "platform": "linux"
+      }
+    ],
     "games": [
       {
         "devices": {

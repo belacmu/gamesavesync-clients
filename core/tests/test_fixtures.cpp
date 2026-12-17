@@ -222,6 +222,19 @@ namespace
                 CHECK(game.env == env);
             }
         }
+        // The Devices page: who is listed, in what order, with what name, platform, last change and counts.
+        const auto devices = library.devices();
+        CHECK_EQ(devices.size(), want.get("devices").items().size());
+        for (size_t i = 0; i < want.get("devices").items().size() && i < devices.size(); ++i)
+        {
+            const Json &d = want.get("devices").items()[i];
+            CHECK_EQ(devices[i].id, d.get("id").str());
+            CHECK_EQ(devices[i].name, d.get("name").str());
+            CHECK_EQ(devices[i].platform, d.get("platform").str());
+            CHECK_EQ(static_cast<long long>(devices[i].last_seen), static_cast<long long>(parse_time(d.get("lastSeen").str())));
+            CHECK_EQ(devices[i].games, static_cast<int>(d.get("games").num()));
+            CHECK_EQ(devices[i].emulators, static_cast<int>(d.get("emulators").num()));
+        }
         // A catalog from a newer Carryover is never changed: not by a registration, not by anything else.
         if (want.get("readOnly").boolean())
         {

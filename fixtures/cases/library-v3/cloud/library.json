@@ -28,11 +28,11 @@
             "SDL_VIDEODRIVER": "x11"
           },
           "launchMode": "direct",
-          "updatedAt": "2026-12-17T15:22:36.623769Z"
+          "updatedAt": "2026-12-17T15:52:16.207987Z"
         }
       },
-      "createdAt": "2026-12-17T15:22:36Z",
-      "updatedAt": "2026-12-17T15:22:36.623769Z"
+      "createdAt": "2026-12-17T15:52:16Z",
+      "updatedAt": "2026-12-17T15:52:16.207987Z"
     },
     {
       "id": "22222222-2222-4222-8222-222222222222",
@@ -48,21 +48,21 @@
         }
       ],
       "devices": {},
-      "createdAt": "2026-12-17T15:22:36Z",
-      "updatedAt": "2026-12-17T15:22:36.62867Z"
+      "createdAt": "2026-12-17T15:52:16Z",
+      "updatedAt": "2026-12-17T15:52:16.213965Z"
     }
   ],
   "devices": {
     "deck-1": {
       "name": "Steam Deck",
       "platform": "linux",
-      "updatedAt": "2026-12-17T15:22:36Z",
-      "forgottenAt": "2026-12-17T15:23:36Z"
+      "updatedAt": "2026-12-17T15:52:16Z",
+      "forgottenAt": "2026-12-17T15:53:16Z"
     },
     "pc-1": {
       "name": "Desktop",
       "platform": "linux",
-      "updatedAt": "2026-12-17T15:22:36Z"
+      "updatedAt": "2026-12-17T15:52:16Z"
     }
   }
 }

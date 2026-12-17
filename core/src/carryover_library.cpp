@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 
 namespace gss::carryover
 {
@@ -133,6 +134,55 @@ namespace gss::carryover
     {
         for (const Json &node : m_doc.get("games").items()) { if (node.get("id").str() == id) { return &node; } }
         return nullptr;
+    }
+
+    std::vector<DeviceSummary> Library::devices() const
+    {
+        std::map<std::string, DeviceSummary> byId;
+        std::map<std::string, double> named;   // when the name taken from a game entry was written
+        auto info = [&](const std::string &id) -> DeviceSummary & { DeviceSummary &d = byId[id]; d.id = id; return d; };
+        auto seen = [](DeviceSummary &d, double t) { if (t > d.last_seen) { d.last_seen = t; } };
+        // A device that was forgotten and has not been back since is not listed, whatever an older client left in the games.
+        std::set<std::string> forgotten;
+        for (const auto &[id, record] : m_doc.get("devices").members())
+        {
+            const double gone = parse_time(record.get("forgottenAt").str());
+            if (gone > 0 && !(parse_time(record.get("updatedAt").str()) > gone)) { forgotten.insert(id); }
+        }
+        for (const Json &game : m_doc.get("games").items())
+        {
+            for (const auto &[id, config] : game.get("devices").members())
+            {
+                if (forgotten.count(id)) { continue; }
+                DeviceSummary &d = info(id);
+                const double updated = parse_time(config.get("updatedAt").str());
+                seen(d, updated);
+                if (!config.get("deviceName").str().empty() && !(named.count(id) && named[id] > updated)) { d.name = config.get("deviceName").str(); named[id] = updated; }
+                if (!game.get("deleted").boolean()) { ++d.games; }
+            }
+        }
+        for (const Json &emulator : m_doc.get("emulators").items())
+        {
+            for (const auto &[id, config] : emulator.get("devices").members())
+            {
+                if (forgotten.count(id)) { continue; }
+                DeviceSummary &d = info(id);
+                seen(d, parse_time(config.get("updatedAt").str()));
+                if (!emulator.get("deleted").boolean()) { ++d.emulators; }
+            }
+        }
+        for (const auto &[id, record] : m_doc.get("devices").members())
+        {
+            if (forgotten.count(id)) { continue; }
+            DeviceSummary &d = info(id);
+            seen(d, parse_time(record.get("updatedAt").str()));
+            if (!record.get("name").str().empty()) { d.name = record.get("name").str(); }
+            d.platform = record.get("platform").str();
+        }
+        std::vector<DeviceSummary> out;
+        for (auto &entry : byId) { out.push_back(entry.second); }
+        std::sort(out.begin(), out.end(), [](const DeviceSummary &a, const DeviceSummary &b) { return a.last_seen != b.last_seen ? a.last_seen > b.last_seen : a.id < b.id; });
+        return out;
     }
 
     std::vector<GameInfo> Library::games() const

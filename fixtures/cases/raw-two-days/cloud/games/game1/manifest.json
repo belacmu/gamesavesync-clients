@@ -1,23 +1,23 @@
 {
-  "revision": "a2d15d3b-36e9-41d6-b01b-0ff7c7ba7dfb",
+  "revision": "9ce748ec-25e7-4517-bb68-56ac602eb961",
   "device": "pc-1",
   "deviceName": "Desktop",
-  "time": "2026-12-17T15:22:36.416681Z",
+  "time": "2026-12-17T15:52:15.99247Z",
   "files": {
     "saves/Farm 1/Farm 1": {
       "size": 72,
       "sha256": "cda4f29e3028683684ca26a01769f156b6081984ca5e1f807c6f7a204f2b716e",
-      "mtime": "2026-12-17T15:23:48.401Z"
+      "mtime": "2026-12-17T15:53:27.976Z"
     },
     "saves/Fårm 2/slot (2).xml": {
       "size": 4,
       "sha256": "2a31f44da4bd7decbbd3ddfd1a37ae04d02ec665e2c2688816ccc65631586ed1",
-      "mtime": "2026-12-17T15:22:40.401Z"
+      "mtime": "2026-12-17T15:52:19.976Z"
     },
     "saves/empty.txt": {
       "size": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "mtime": "2026-12-17T15:22:36.401Z"
+      "mtime": "2026-12-17T15:52:15.976Z"
     }
   }
 }

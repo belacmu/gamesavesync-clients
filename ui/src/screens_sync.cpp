@@ -702,6 +702,145 @@ namespace gssui
             GameJob prepared;           // the job with its Carryover binding (a game kept in Carryover's layout), made while the list was loaded
         };
 
+        // Carryover's Devices page, read only: this device's name and id, and the other devices the shared library holds settings of (last change, games,
+        // emulators). Forgetting a device or taking over an earlier install's settings is not here: it rewrites the library for every device (see PARITY.md).
+        struct DevicesShared
+        {
+            std::mutex mutex;
+            bool finished{false};
+            bool ok{true};
+            std::string problem;
+            std::vector<gss::carryover::DeviceSummary> devices;
+        };
+
+        class DevicesScreen : public Screen
+        {
+            public:
+                std::string title(const Model &) const override { return "Devices"; }
+                bool animated() const override { return m_loading; }
+                std::vector<Hint> hints(const Model &m) const override { return {hint(m, Key::Back, "Back")}; }
+
+                void draw(Frame &f, Rect content, Ctx &ctx) override
+                {
+                    Canvas &c = f.canvas;
+                    const int pad = f.m.u(32);
+                    if (m_loading)
+                    {
+                        draw_spinner(f, content.w / 2, content.y + content.h / 2 - f.m.u(20), f.m.u(80));
+                        const std::string text = "Reading the shared library...";
+                        c.text((content.w - c.text_width(text, f.m.large())) / 2, content.y + content.h / 2 + f.m.u(40), text, f.m.large(), f.theme.text);
+                        return;
+                    }
+                    if (!m_problem.empty()) { c.text_wrapped({pad, content.y + f.m.u(40), content.w - pad * 2, content.h}, m_problem, f.m.large(), f.theme.text); return; }
+                    const int rowH = f.m.u(96), gap = f.m.u(10);
+                    // Row 0 is this device; then the others, newest change first.
+                    const int count = 1 + static_cast<int>(m_others.size());
+                    const int note  = f.m.u(70);
+                    const int viewH = content.h - f.m.u(20);
+                    const int total = count * (rowH + gap) + note;
+                    const int maxScroll = std::max(0, total - viewH);
+                    m_scroll = std::min(m_scroll, maxScroll);
+                    for (int i = 0; i < count; ++i)
+                    {
+                        const Rect r{pad, content.y + f.m.u(14) + i * (rowH + gap) - m_scroll, content.w - pad * 2 - f.m.u(16), rowH};
+                        if (r.bottom() < content.y || r.y > content.bottom()) { continue; }
+                        draw_card(f, r, false);
+                        std::string name, line;
+                        bool self = i == 0;
+                        if (self)
+                        {
+                            name = ctx.model.device();
+                            line = "Device ID " + ctx.model.device_id();
+                        }
+                        else
+                        {
+                            const gss::carryover::DeviceSummary &d = m_others[static_cast<size_t>(i - 1)];
+                            name = d.name.empty() ? "Unnamed device" : d.name;
+                            line = (d.last_seen > 0 ? "Last change " + format_time(d.last_seen) : std::string("No changes yet")) + "  -  games: " + std::to_string(d.games) + "  -  emulators: " + std::to_string(d.emulators);
+                            if (!d.platform.empty()) { line += "  -  " + d.platform; }
+                        }
+                        c.text(r.x + f.m.u(24), r.y + f.m.u(12), c.fit(name, f.m.large(), r.w - f.m.u(260)), f.m.large(), f.theme.text);
+                        c.text(r.x + f.m.u(24), r.y + f.m.u(12) + c.line_height(f.m.large()) + f.m.u(6), c.fit(line, f.m.small(), r.w - f.m.u(48)), f.m.small(), f.theme.text_dim);
+                        int right = r.right() - f.m.u(20);
+                        if (self) { right -= draw_badge(f, right, r.y + f.m.u(12) + c.line_height(f.m.large()) / 2, "This device", Tone::Good) + f.m.u(10); }
+                        else if (!ctx.model.device().empty() && same_name(m_others[static_cast<size_t>(i - 1)].name, ctx.model.device()))
+                        {
+                            right -= draw_badge(f, right, r.y + f.m.u(12) + c.line_height(f.m.large()) / 2, "Same name as this device", Tone::Accent) + f.m.u(10);
+                        }
+                    }
+                    const int noteY = content.y + f.m.u(14) + count * (rowH + gap) - m_scroll;
+                    const std::string text = m_others.empty() ? "No other devices. A device appears here once it has a game or emulator set up in the shared library."
+                                                              : "Devices that are gone can be forgotten from Carryover on a computer or phone; this device only shows them.";
+                    c.text_wrapped({pad, noteY, content.w - pad * 2 - f.m.u(16), note}, text, f.m.small(), f.theme.text_dim);
+                    draw_scrollbar(f, {content.right() - f.m.u(20), content.y + f.m.u(14), f.m.u(8), content.h - f.m.u(28)}, total, viewH, m_scroll);
+                }
+
+                void key(Ctx &ctx, Key k) override
+                {
+                    if (k == Key::Back) { ctx.nav.pop(); }
+                    else if (k == Key::Down) { m_scroll += 40; }
+                    else if (k == Key::Up) { m_scroll = std::max(0, m_scroll - 40); }
+                    else if (k == Key::PageDown) { m_scroll += 200; }
+                    else if (k == Key::PageUp) { m_scroll = std::max(0, m_scroll - 200); }
+                }
+                void scroll(Ctx &, int dy) override { m_scroll = std::max(0, m_scroll + dy * 40); }
+
+                void update(Ctx &ctx, float) override
+                {
+                    if (!m_started && !ctx.worker.busy()) { load(ctx); }
+                    if (!m_shared) { return; }
+                    std::lock_guard<std::mutex> lock(m_shared->mutex);
+                    if (m_loading && m_shared->finished)
+                    {
+                        m_loading = false;
+                        m_problem = m_shared->ok ? "" : m_shared->problem;
+                        m_others.clear();
+                        for (const gss::carryover::DeviceSummary &d : m_shared->devices) { if (d.id != ctx.model.device_id()) { m_others.push_back(d); } }
+                        ctx.model.dirty = true;
+                    }
+                }
+
+            private:
+                static bool same_name(const std::string &a, const std::string &b)
+                {
+                    if (a.size() != b.size() || a.empty()) { return false; }
+                    for (size_t i = 0; i < a.size(); ++i) { if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) { return false; } }
+                    return true;
+                }
+
+                void load(Ctx &ctx)
+                {
+                    m_started = true;
+                    m_loading = true;
+                    m_shared  = std::make_shared<DevicesShared>();
+                    Model *model = &ctx.model;
+                    auto shared = m_shared;
+                    ctx.worker.start([model, shared]()
+                    {
+                        std::string problem;
+                        bool ok = true;
+                        std::vector<gss::carryover::DeviceSummary> devices;
+                        if (!model->plat.cloud->signed_in()) { ok = false; problem = "Sign in to " + model->plat.cloud->name() + " first."; }
+                        else if (auto cloud = model->plat.cloud->open(problem))
+                        {
+                            gss::carryover::Library library;
+                            std::string error;
+                            if (gss::carryover::read_library(*cloud, library, error)) { devices = library.devices(); }
+                            else { ok = false; problem = "The shared library could not be read right now (" + error + ")."; }
+                        }
+                        else { ok = false; }
+                        std::lock_guard<std::mutex> lock(shared->mutex);
+                        shared->ok = ok; shared->problem = problem; shared->devices = devices; shared->finished = true;
+                    });
+                }
+
+                bool m_started{false}, m_loading{false};
+                int m_scroll{0};
+                std::string m_problem;
+                std::vector<gss::carryover::DeviceSummary> m_others;
+                std::shared_ptr<DevicesShared> m_shared;
+        };
+
         class Versions : public Screen
         {
             public:
@@ -946,4 +1085,5 @@ namespace gssui
     std::unique_ptr<Screen> make_sync(const std::string &id) { return std::make_unique<SyncScreen>(id); }
     std::unique_ptr<Screen> make_play(const std::string &id) { return std::make_unique<SyncScreen>(id, true); }
     std::unique_ptr<Screen> make_versions(const std::string &id) { return std::make_unique<Versions>(id); }
+    std::unique_ptr<Screen> make_devices() { return std::make_unique<DevicesScreen>(); }
 } // namespace gssui

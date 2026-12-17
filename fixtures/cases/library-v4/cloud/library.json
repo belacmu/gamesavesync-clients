@@ -3,17 +3,17 @@
     "deck-1": {
       "name": "Steam Deck",
       "platform": "linux",
-      "updatedAt": "2026-12-17T15:22:36Z"
+      "updatedAt": "2026-12-17T15:52:16Z"
     },
     "pc-1": {
       "name": "Desktop",
       "platform": "linux",
-      "updatedAt": "2026-12-17T15:22:36Z"
+      "updatedAt": "2026-12-17T15:52:16Z"
     }
   },
   "games": [
     {
-      "createdAt": "2026-12-17T15:22:36Z",
+      "createdAt": "2026-12-17T15:52:16Z",
       "devices": {
         "pc-1": {
           "args": "-windowed -nolog",
@@ -27,7 +27,7 @@
           "paths": {
             "saves": "{home}/.config/StardewValley/Saves"
           },
-          "updatedAt": "2026-12-17T15:22:36.658888Z",
+          "updatedAt": "2026-12-17T15:52:16.24621Z",
           "workDir": "/opt/stardew"
         }
       },
@@ -43,10 +43,10 @@
         }
       ],
       "storeAppId": "413150",
-      "updatedAt": "2026-12-17T15:22:36.658888Z"
+      "updatedAt": "2026-12-17T15:52:16.24621Z"
     },
     {
-      "createdAt": "2026-12-17T15:22:36Z",
+      "createdAt": "2026-12-17T15:52:16Z",
       "devices": {
         "deck-1": {
           "deviceName": "Steam Deck",
@@ -55,7 +55,7 @@
             "Saves": "{home}/celeste/Saves",
             "Settings": "{home}/celeste/settings"
           },
-          "updatedAt": "2026-12-17T15:22:36.665019Z"
+          "updatedAt": "2026-12-17T15:52:16.251318Z"
         }
       },
       "id": "22222222-2222-4222-8222-222222222222",
@@ -70,7 +70,7 @@
           "label": "Settings"
         }
       ],
-      "updatedAt": "2026-12-17T15:22:36.665019Z"
+      "updatedAt": "2026-12-17T15:52:16.251318Z"
     }
   ],
   "somethingNewerThanTheseFixtures": {

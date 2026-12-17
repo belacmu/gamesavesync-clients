@@ -2,6 +2,16 @@
   "about": "The same catalog after the Steam Deck was forgotten in Carryover's Devices page: version 3. The forgotten device's game settings are gone; its record stays (forgottenAt). A reader still reads it and may write it.",
   "library": {
     "about": "The same catalog after the Steam Deck was forgotten in Carryover's Devices page: version 3. The forgotten device's game settings are gone; its record stays (forgottenAt). A reader still reads it and may write it.",
+    "devices": [
+      {
+        "emulators": 0,
+        "games": 1,
+        "id": "pc-1",
+        "lastSeen": "2026-12-17T15:52:16Z",
+        "name": "Desktop",
+        "platform": "linux"
+      }
+    ],
     "games": [
       {
         "devices": {

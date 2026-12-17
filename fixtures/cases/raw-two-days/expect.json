@@ -4,12 +4,12 @@
     {
       "deviceName": "Desktop",
       "entries": {
-        "manifest.json": "de89f90c48b0e8524ae260038fef18f57ebccef81ca0288bd2651e80749d4b99",
+        "manifest.json": "0556aa6a7c0b71899c86b6fb88ddcc329ee90de827a64d0c9bf137ecc9f55d23",
         "saves/Farm 1/Farm 1": "fa39131b294072be3f3c7772ab67470829cde4e1a6fdd705012c45d275b12b6b",
         "saves/Farm 1/SaveGameInfo": "3478f5a1fe6a55e4793e9d2e4d996284ccbcac277138c4550f96ff46177a73c4"
       },
       "kind": "cloud",
-      "name": "20261217T152236.406Z_Desktop_cloud",
+      "name": "20261217T155215.982Z_Desktop_cloud",
       "pinned": false
     }
   ],

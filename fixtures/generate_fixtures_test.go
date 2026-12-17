@@ -166,7 +166,11 @@ func fixLibraryExpect(t *testing.T, path string) map[string]any {
 		games = append(games, map[string]any{"id": g.ID, "name": g.Name, "storeAppId": g.StoreAppID, "slots": slots, "devices": devices})
 	}
 	sort.Slice(games, func(i, j int) bool { return games[i]["id"].(string) < games[j]["id"].(string) })
-	return map[string]any{"games": games}
+	devices := []map[string]any{}
+	for _, d := range s.Devices() { // most recently seen first; a forgotten device is left out
+		devices = append(devices, map[string]any{"id": d.ID, "name": d.Name, "platform": d.Platform, "lastSeen": d.LastSeen.UTC().Format(time.RFC3339), "games": d.Games, "emulators": d.Emulators})
+	}
+	return map[string]any{"games": games, "devices": devices}
 }
 
 func TestGenerateFixtures(t *testing.T) {

@@ -18,7 +18,7 @@ Cloud folders written by Carryover's own engine and library store (v0.8.2, commi
 - `current`: the manifest's `format`, `device`, `deviceName`, and each file as `saves/<path>` with the `size` and `sha256` **of the plain file**; for `zstd` also `storedSize`. A client that pulls the case onto an empty device must end up with files of exactly those sizes and hashes.
 - `backups`: newest first. `name` (without `.zip`), `kind`, `deviceName` as it appears in the name, `pinned`, and `entries`: every file in the zip with the sha256 of its content (`manifest.json` included; its hash differs per case).
 - `lock` / `lockChecks`: `atHoursAfterSince` is the time the check is made, relative to the lock's `since`.
-- `library`: `version`, `readOnly` (a client that does not know the version must read, never write), and per game `id`, `name`, `storeAppId`, `slots` (keys), and per device the paths and launch settings.
+- `library`: `version`, `readOnly` (a client that does not know the version must read, never write), and per game `id`, `name`, `storeAppId`, `slots` (keys), and per device the paths and launch settings. `devices` is what Carryover's Devices page lists, most recently seen first (forgotten devices left out): `id`, `name`, `platform`, `lastSeen`, and the number of `games` and `emulators` set up on it.
 
 ## Regenerating
 

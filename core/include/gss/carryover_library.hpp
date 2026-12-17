@@ -95,6 +95,17 @@ namespace gss::carryover
 
     std::string emulator_id_for(const std::string &name);
 
+    /// A device the library knows: one with settings in a game or an emulator, or one that registered itself (Carryover's Devices page lists these).
+    struct DeviceSummary
+    {
+        std::string id;
+        std::string name;        // the registered name, else the name its newest game settings carry; "" when neither is known
+        std::string platform;    // what its Carryover runs on ("windows", "linux", "darwin", "android"); "" if unknown
+        double last_seen{0};     // the newest change to its settings or its record, in seconds since the epoch (0: none)
+        int games{0};            // games set up on it (not those in the trash)
+        int emulators{0};        // emulators set up on it (not those in the trash)
+    };
+
     class Library
     {
         public:
@@ -106,6 +117,8 @@ namespace gss::carryover
             bool read_only() const { return m_read_only; }
 
             std::vector<GameInfo> games() const;   // not the trash
+            /// The devices the library knows, most recently seen first; forgotten ones are left out (as Carryover's Devices page does).
+            std::vector<DeviceSummary> devices() const;
             bool game(const std::string &id, GameInfo &out) const;
             /// By the store's app id when there is one, then by name (ignoring case and spacing). Games in the trash are not found.
             bool find_game(const std::string &storeAppId, const std::string &name, GameInfo &out) const;

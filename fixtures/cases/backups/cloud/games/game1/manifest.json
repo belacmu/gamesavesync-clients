@@ -1,13 +1,13 @@
 {
-  "revision": "e919219c-7fde-486c-b174-3440e95805d1",
+  "revision": "62a5a5b0-e435-469a-946c-9447d763c98f",
   "device": "phone-1",
   "deviceName": "Phone",
-  "time": "2026-12-17T15:22:36.566799Z",
+  "time": "2026-12-17T15:52:16.149182Z",
   "files": {
     "saves/slot.sav": {
       "size": 11,
       "sha256": "849380462b936fe687c20316df4c9e5c58faf3fabf6131fe30dae813ead63e68",
-      "mtime": "2026-12-17T15:22:47.552Z"
+      "mtime": "2026-12-17T15:52:27.129Z"
     }
   }
 }

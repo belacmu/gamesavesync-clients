@@ -1287,6 +1287,19 @@ int main()
         a.press(Key::Right); a.press(Key::Accept);  // "Delete" in the question
         a.pump([&]() { return manual_backups() == 0; }, 6000);
         check(manual_backups() == 0, "a backup can be deleted from the list");
+        // Settings -> Devices (Carryover's Devices page, read only): it opens, reads the shared library, and Back returns
+        a.pump([&]() { return a.app->screen_depth() == 4; }, 5000);
+        a.press(Key::Accept);                       // the "Deleted" message
+        a.pump([&]() { return false; }, 500);
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.press(Key::PageDown); a.press(Key::PageDown);   // Library, Cloud, Settings
+        a.pump([&]() { return false; }, 400);
+        a.press(Key::Down); a.press(Key::Down);     // Recent activity, Device name, Devices
+        a.press(Key::Accept);
+        check(a.app->screen_depth() == 2, "Devices opens from Settings");
+        a.pump([&]() { return false; }, 1500);
+        a.press(Key::Back);
+        check(a.app->screen_depth() == 1, "and Back returns to Settings");
     }
 
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----

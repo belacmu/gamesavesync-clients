@@ -4,41 +4,41 @@
     {
       "deviceName": "Phone",
       "entries": {
-        "manifest.json": "da4e6e2d1129cce42aa9574c7525a65449c49caf7702794c5cbacf8af88c2e52",
+        "manifest.json": "01541d494c52bfb4486f712304dc2be2f9483b60d66fad87f5082411f4502831",
         "saves/slot.sav": "d1cc21793ce842bdfa73f66579dbcc7b7f5ed28a187381376b48f3dc92a1eb6b"
       },
       "kind": "conflict",
-      "name": "20261217T152236.559Z_Phone_conflict",
+      "name": "20261217T155216.141Z_Phone_conflict",
       "pinned": false
     },
     {
       "deviceName": "Steam_Deck",
       "entries": {
-        "manifest.json": "44a3bce973da10e08393da8a608cbf0969653d707f412c30a01233ec23f51439",
+        "manifest.json": "86d42594d4baf286faa180e9af41bf563909eb434e699c7e9fdb028623859538",
         "saves/slot.sav": "d1cc21793ce842bdfa73f66579dbcc7b7f5ed28a187381376b48f3dc92a1eb6b"
       },
       "kind": "manual",
-      "name": "20261217T152236.546Z_Steam_Deck_manual",
+      "name": "20261217T155216.123Z_Steam_Deck_manual",
       "pinned": true
     },
     {
       "deviceName": "Steam_Deck",
       "entries": {
-        "manifest.json": "80f08a2c6c037082798b2135af9d769efe396379c81320d55b4eada0f3bac62b",
+        "manifest.json": "576f87ca49f921c3ba7b0b477469adbaef2e4816ed52c86ee5fe6a25a562e2b3",
         "saves/slot.sav": "00c48c13cc9ad92e630f1e62b72bcf2bc3a15b5358a070d655ac9f9a8ae755fd"
       },
       "kind": "local",
-      "name": "20261217T152236.534Z_Steam_Deck_local",
+      "name": "20261217T155216.109Z_Steam_Deck_local",
       "pinned": false
     },
     {
       "deviceName": "Desktop",
       "entries": {
-        "manifest.json": "b086d7194d732ba1e8f779de877cd5318a7492a6a5cea40698be23ea54889788",
+        "manifest.json": "5f0ca8e6cd54f8119a169ebd4528067fbac3cb509f709af7c0c2c258ad647c80",
         "saves/slot.sav": "1b999b7d5e81bfc443a55f79a593b357b16b6b46ee6e6d87b4891bb5a0cb4854"
       },
       "kind": "cloud",
-      "name": "20261217T152236.510Z_Desktop_cloud",
+      "name": "20261217T155216.088Z_Desktop_cloud",
       "pinned": true
     }
   ],
