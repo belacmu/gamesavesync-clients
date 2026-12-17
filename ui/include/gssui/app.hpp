@@ -247,6 +247,8 @@ namespace gssui
             bool wants_quit() const;
             /// How many screens are stacked (1 = the home screen). For tests.
             int screen_depth() const;
+            /// The title of the screen on top (a game's screen is titled with the game's name). For tests.
+            std::string screen_title() const;
             /// True while a background job (a network check, a sync) is running.
             bool busy() const;
             /// True when nothing is running and nothing is due right now (useful for tests and for shells deciding to sleep).

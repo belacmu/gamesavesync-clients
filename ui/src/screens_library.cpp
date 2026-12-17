@@ -15,7 +15,7 @@ namespace gssui
     namespace
     {
         enum class Tab { Library = 0, Cloud = 1, Settings = 2 };
-        constexpr int HIT_TAB = 1000, HIT_HEADER = 10, HIT_CHIP = 20, HIT_TILE = 100;
+        constexpr int HIT_TAB = 1000, HIT_HEADER = 10, HIT_CHIP = 20, HIT_TOOL = 30, HIT_TILE = 100;
 
         const char *tab_name(Tab t) { return t == Tab::Library ? "Library" : t == Tab::Cloud ? "Cloud" : "Settings"; }
 
@@ -23,6 +23,8 @@ namespace gssui
         {
             public:
                 Library() : m_settings(make_settings()) {}
+
+                static const char *sort_name(int sort) { return sort == 1 ? "Last sync" : "Name"; }
 
                 std::string title(const Model &) const override { return "Library"; }
                 int header_height(const Metrics &m) const override { return m.u(64); }
@@ -68,6 +70,7 @@ namespace gssui
                     if (m_tab == Tab::Settings) { std::vector<Hint> h = m_settings->hints(m); h.pop_back(); h.push_back(sections_hint(m)); return with_quit(m, h); }
                     if (m_tab == Tab::Cloud) { return with_quit(m, {hint(m, Key::Accept, "Select"), sections_hint(m)}); }
                     if (m_zone == Zone::Grid && m_sub == 1) { return with_quit(m, {hint(m, Key::Accept, "Play"), hint(m, Key::Back, "Up"), hint(m, Key::Alt2, "Sync all"), sections_hint(m)}); }
+                    if (m_zone == Zone::Tools && m_tool == 0 && !m_query.empty()) { return with_quit(m, {hint(m, Key::Accept, "Search"), hint(m, Key::Alt1, "Clear"), hint(m, Key::Alt2, "Sync all"), sections_hint(m)}); }
                     return with_quit(m, {hint(m, Key::Accept, m_zone == Zone::Grid ? "Open" : "Select"), hint(m, Key::Alt2, "Sync all"), sections_hint(m)});
                 }
 
@@ -120,12 +123,13 @@ namespace gssui
                     if (m_tab == Tab::Settings) { m_settings->hit(ctx, id); return; }
                     if (m_tab == Tab::Cloud) { m_cloudFocus = id; cloud_activate(ctx, id); return; }
                     if (id >= HIT_TILE) { m_zone = Zone::Grid; m_idx = (id - HIT_TILE) / 2; m_sub = (id - HIT_TILE) % 2; library_activate(ctx); return; }
+                    if (id >= HIT_TOOL) { m_zone = Zone::Tools; m_tool = id - HIT_TOOL; library_activate(ctx); return; }
                     if (id >= HIT_CHIP) { m_zone = Zone::Chips; m_chip = id - HIT_CHIP; library_activate(ctx); return; }
                     m_zone = Zone::Header; m_head = id - HIT_HEADER; library_activate(ctx);
                 }
 
             private:
-                enum class Zone { Header, Chips, Grid };
+                enum class Zone { Header, Tools, Chips, Grid };
 
                 void switch_tab(Ctx &ctx, Tab tab)
                 {
@@ -138,11 +142,12 @@ namespace gssui
                 // ---- the library --------------------------------------------------------------------------------------
                 struct Geo
                 {
-                    int pad{}, gap{}, cols{4}, tileW{}, tileH{}, inner{}, coverW{}, coverH{}, nameH{}, badgeH{}, playH{}, actionH{}, chipH{};
+                    int pad{}, gap{}, cols{4}, tileW{}, tileH{}, inner{}, coverW{}, coverH{}, nameH{}, badgeH{}, playH{}, actionH{}, chipH{}, toolH{};
                     std::vector<std::string> ids;     // the games shown
                     Rect headRect[2]{};               // the buttons at the top (Sign in / Sync all, Add game)
                     Rect chipRect[3]{};
-                    bool chips{false}, signIn{false};
+                    Rect toolRect[2]{};               // Search and Sort
+                    bool chips{false}, tools{false}, signIn{false};
                     int gridTop{}, total{};
                 };
 
@@ -152,19 +157,38 @@ namespace gssui
                     return filter == 0 || (filter == 1 && !attention) || (filter == 2 && attention);
                 }
 
+                static std::string lower(std::string text)
+                {
+                    for (char &ch : text) { if (ch >= 'A' && ch <= 'Z') { ch = static_cast<char>(ch - 'A' + 'a'); } }
+                    return text;
+                }
+
                 // Which games are shown, whether the chips and the sign-in button are: from the model alone, so a key press does not wait for a draw.
+                // The games are those the search and the filter let through, in the chosen order (as in Carryover's library).
                 void refresh(Ctx &ctx, Geo &g) const
                 {
                     g.ids.clear();
                     int attention = 0, total = 0;
+                    struct Item { std::string id, key; double synced; };
+                    std::vector<Item> items;
+                    const std::string query = lower(m_query);
                     for (const GameEntry &game : ctx.model.games)
                     {
                         if (!game.added) { continue; }
                         ++total;
                         if (needs_attention(ctx.model.status_of(game.recipe.id).kind)) { ++attention; }
-                        if (wanted(game.recipe.id, m_filter, ctx)) { g.ids.push_back(game.recipe.id); }
+                        const std::string key = lower(game.recipe.name);
+                        if (wanted(game.recipe.id, m_filter, ctx) && key.find(query) != std::string::npos) { items.push_back({game.recipe.id, key, ctx.model.status_of(game.recipe.id).cloud_time}); }
                     }
+                    // Last sync: the newest first, games never synced last; the same time (or none) falls back to the name.
+                    std::stable_sort(items.begin(), items.end(), [&](const Item &a, const Item &b)
+                    {
+                        if (m_sort == 1 && a.synced != b.synced) { return a.synced > b.synced; }
+                        return a.key < b.key;
+                    });
+                    for (const Item &item : items) { g.ids.push_back(item.id); }
                     g.chips = attention > 0 || (m_filter != 0 && total > 0);
+                    g.tools = total > 0;
                     std::string problem;
                     g.signIn = !ctx.model.plat.cloud->ready(problem) || !ctx.model.plat.cloud->signed_in() || sign_in_expired(ctx.model);
                 }
@@ -191,6 +215,7 @@ namespace gssui
                     g.playH   = control_height(f, f.m.u(40), f.m.bold());
                     g.actionH = control_height(f, f.m.u(46), f.m.bold());
                     g.chipH   = control_height(f, f.m.u(34), f.m.small());
+                    g.toolH   = g.chipH;
                     // the buttons at the top, then the chips: they stay put, and what is left is the room for the grid
                     int y = content.y + g.pad / 2;
                     const TextStyle bold = f.m.bold();
@@ -200,6 +225,15 @@ namespace gssui
                     right -= w2 + f.m.u(8);
                     g.headRect[0] = {right - w1, y, w1, g.actionH};
                     y += g.actionH + g.gap / 2;
+                    if (g.tools)
+                    {
+                        // Search takes the room Sort leaves; as in Carryover they share one row, with the filters under it.
+                        const int sortW = c.text_width(std::string("Sort: ") + sort_name(m_sort), bold) + f.m.u(28);
+                        const int full = content.w - 2 * g.pad;
+                        g.toolRect[0] = {content.x + g.pad, y, std::min(full - sortW - f.m.u(8), std::max(f.m.u(200), full / 2)), g.toolH};
+                        g.toolRect[1] = {g.toolRect[0].right() + f.m.u(8), y, sortW, g.toolH};
+                        y += g.toolH + g.gap / 2;
+                    }
                     if (g.chips)
                     {
                         int x = content.x + g.pad;
@@ -257,8 +291,17 @@ namespace gssui
                     return "Sync now";
                 }
 
+                // The order is kept in the settings file, so it is the same next time (as Carryover keeps "library.sort").
+                void load_sort(Ctx &ctx)
+                {
+                    if (m_sortLoaded) { return; }
+                    m_sortLoaded = true;
+                    m_sort = ctx.model.config.get("library_sort").str() == "recent" ? 1 : 0;
+                }
+
                 void draw_library(Frame &f, Rect content, Ctx &ctx)
                 {
+                    load_sort(ctx);
                     Canvas &c = f.canvas;
                     m_geo = geometry(f, content, ctx);
                     Geo &g = m_geo;
@@ -301,6 +344,13 @@ namespace gssui
                             }
                         }
                     }
+                    if (g.tools)
+                    {
+                        const std::string search = m_query.empty() ? std::string("Search") : "Search: " + m_query;
+                        draw_button(f, g.toolRect[0], c.fit(search, f.m.bold(), g.toolRect[0].w - f.m.u(28)), m_zone == Zone::Tools && m_tool == 0, m_query.empty() ? Tone::Neutral : Tone::Accent);
+                        draw_button(f, g.toolRect[1], std::string("Sort: ") + sort_name(m_sort), m_zone == Zone::Tools && m_tool == 1, Tone::Neutral);
+                        f.hit(g.toolRect[0], HIT_TOOL); f.hit(g.toolRect[1], HIT_TOOL + 1);
+                    }
                     if (g.chips)
                     {
                         const int total = [&] { int n = 0; for (const GameEntry &game : ctx.model.games) { if (game.added) { ++n; } } return n; }();
@@ -324,7 +374,11 @@ namespace gssui
                     c.push_clip({content.x, viewTop, content.w, viewH});
 
                     // the grid
-                    if (g.ids.empty() && ctx.model.games.empty() == false && m_filter != 0)
+                    if (g.ids.empty() && g.tools && !m_query.empty())
+                    {
+                        c.text(g.pad, shifted(Rect{0, g.gridTop, 0, 0}).y + f.m.u(8), c.fit("No games match \"" + m_query + "\".", f.m.body(), content.w - 2 * g.pad), f.m.body(), f.theme.text_dim);
+                    }
+                    else if (g.ids.empty() && ctx.model.games.empty() == false && m_filter != 0)
                     {
                         const std::string text = m_filter == 2 ? "Nothing needs attention: every game is set up and synced." : "No game is ready to play yet.";
                         c.text(g.pad, shifted(Rect{0, g.gridTop, 0, 0}).y + f.m.u(8), text, f.m.body(), f.theme.text_dim);
@@ -414,11 +468,14 @@ namespace gssui
                     if (m_idx == n - 1) { m_sub = 0; }
                     m_head = std::max(0, std::min(m_head, 1));
                     m_chip = std::max(0, std::min(m_chip, 2));
+                    m_tool = std::max(0, std::min(m_tool, 1));
+                    if (m_zone == Zone::Tools && !g.tools) { m_zone = Zone::Header; }
                     if (m_zone == Zone::Chips && !g.chips) { m_zone = Zone::Header; }
                 }
 
                 void library_key(Ctx &ctx, Key k)
                 {
+                    load_sort(ctx);
                     refresh(ctx, m_geo);
                     const Geo &g = m_geo;
                     const int n = static_cast<int>(g.ids.size()) + 1;
@@ -427,16 +484,19 @@ namespace gssui
                     {
                         case Key::Left:
                             if (m_zone == Zone::Header) { m_head = std::max(0, m_head - 1); }
+                            else if (m_zone == Zone::Tools) { m_tool = std::max(0, m_tool - 1); }
                             else if (m_zone == Zone::Chips) { m_chip = std::max(0, m_chip - 1); }
                             else if (m_idx % cols > 0) { --m_idx; }
                             break;
                         case Key::Right:
                             if (m_zone == Zone::Header) { m_head = std::min(1, m_head + 1); }
+                            else if (m_zone == Zone::Tools) { m_tool = std::min(1, m_tool + 1); }
                             else if (m_zone == Zone::Chips) { m_chip = std::min(2, m_chip + 1); }
                             else if (m_idx % cols < cols - 1 && m_idx + 1 < n) { ++m_idx; }
                             break;
                         case Key::Down:
-                            if (m_zone == Zone::Header) { if (g.chips) { m_zone = Zone::Chips; } else { enter_grid(); } }
+                            if (m_zone == Zone::Header) { if (g.tools) { m_zone = Zone::Tools; } else if (g.chips) { m_zone = Zone::Chips; } else { enter_grid(); } }
+                            else if (m_zone == Zone::Tools) { if (g.chips) { m_zone = Zone::Chips; } else { enter_grid(); } }
                             else if (m_zone == Zone::Chips) { enter_grid(); }
                             else if (m_sub == 0 && m_idx < n - 1) { m_sub = 1; }
                             else if (m_idx + cols < n) { m_idx += cols; m_sub = 0; }
@@ -447,13 +507,17 @@ namespace gssui
                             {
                                 if (m_sub == 1) { m_sub = 0; }
                                 else if (m_idx - cols >= 0) { m_idx -= cols; m_sub = 1; }
-                                else { m_zone = g.chips ? Zone::Chips : Zone::Header; }
+                                else { m_zone = g.chips ? Zone::Chips : g.tools ? Zone::Tools : Zone::Header; }
                             }
-                            else if (m_zone == Zone::Chips) { m_zone = Zone::Header; }
+                            else if (m_zone == Zone::Chips) { m_zone = g.tools ? Zone::Tools : Zone::Header; }
+                            else if (m_zone == Zone::Tools) { m_zone = Zone::Header; }
                             break;
                         case Key::Accept: library_activate(ctx); break;
                         case Key::Back:
                             if (m_zone == Zone::Grid && m_sub == 1) { m_sub = 0; }
+                            break;
+                        case Key::Alt1:
+                            if (m_zone == Zone::Tools && m_tool == 0 && !m_query.empty()) { m_query.clear(); m_idx = 0; m_sub = 0; m_scroll = 0; }
                             break;
                         case Key::Alt2: sync_all(ctx); break;
                         default: break;
@@ -474,6 +538,25 @@ namespace gssui
                         if (m_head == 1) { ctx.nav.push(make_add_game()); }
                         else if (g.signIn) { ctx.nav.push(make_sign_in()); }
                         else { sync_all(ctx); }
+                        return;
+                    }
+                    if (m_zone == Zone::Tools)
+                    {
+                        if (m_tool == 0)
+                        {
+                            ctx.nav.push(make_text_input("Search", m_query, 60, [this](Ctx &c, const std::string &text) { m_query = text; m_idx = 0; m_sub = 0; m_scroll = 0; c.model.dirty = true; }));
+                        }
+                        else
+                        {
+                            ctx.nav.push(make_choice_list("Sort", "", {"Sort by name", "Sort by last sync"}, m_sort,
+                                [this](Ctx &c, int index)
+                                {
+                                    m_sort = index; m_idx = 0; m_sub = 0; m_scroll = 0;
+                                    c.model.config.set("library_sort", index == 1 ? "recent" : "name");   // remembered, as Carryover remembers it
+                                    c.model.save_config();
+                                    c.model.dirty = true;
+                                }));
+                        }
                         return;
                     }
                     if (m_zone == Zone::Chips) { m_filter = m_chip; m_idx = 0; m_sub = 0; m_scroll = 0; ctx.model.dirty = true; return; }
@@ -572,7 +655,9 @@ namespace gssui
                 Tab m_tab{Tab::Library};
                 std::unique_ptr<Screen> m_settings;
                 Zone m_zone{Zone::Grid};
-                int m_idx{0}, m_sub{0}, m_head{0}, m_chip{0}, m_filter{0}, m_scroll{0}, m_cloudFocus{0};
+                int m_idx{0}, m_sub{0}, m_head{0}, m_chip{0}, m_tool{0}, m_filter{0}, m_sort{0}, m_scroll{0}, m_cloudFocus{0};
+                std::string m_query;
+                bool m_sortLoaded{false};
                 bool m_animated{false};
                 Geo m_geo;
         };

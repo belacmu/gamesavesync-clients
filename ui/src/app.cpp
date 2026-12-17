@@ -374,6 +374,7 @@ namespace gssui
 
     bool App::wants_quit() const { return m_impl->model.quit; }
     int App::screen_depth() const { return static_cast<int>(m_impl->nav.stack.size()); }
+    std::string App::screen_title() const { return m_impl->nav.stack.empty() ? std::string() : m_impl->nav.stack.back()->title(m_impl->model); }
     bool App::busy() const { return m_impl->worker.busy(); }
     bool App::quiet() const { return !m_impl->worker.busy() && !m_impl->autoSync.pending(); }
     double App::next_wake_seconds() const

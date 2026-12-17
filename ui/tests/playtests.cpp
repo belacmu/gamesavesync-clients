@@ -1302,6 +1302,77 @@ int main()
         check(a.app->screen_depth() == 1, "and Back returns to Settings");
     }
 
+    // ---- the library: search and sort (as in Carryover's library: a search field, and sort by name or by last sync) ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device d(cloud, clock, "Handheld", "dev-a", false);
+        d.settle();
+        // two more games, added here: a name that sorts before and one that sorts after "Insaniquarium Deluxe"
+        auto recipe = [&](const std::string &id, const std::string &name)
+        {
+            d.disk.put("/recipes", id + ".json", "{\"schema\":1,\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"locations\":[{\"id\":\"mac-portable\",\"platform\":\"test\",\"app\":\"X\",\"paths\":[\"/saves-" + id + "\"],\"include\":[\"*.dat\"]}]}");
+        };
+        recipe("aardvark", "Aardvark Quest"); recipe("zebra", "Zebra Run");
+        gss::Json cfg = gss::Json::object(), games = gss::Json::object();
+        for (const char *id : {"insaniquarium", "aardvark", "zebra"})
+        {
+            gss::Json g = gss::Json::object();
+            g.set("location", "mac-portable").set("root", std::string("/saves") + (std::string(id) == "insaniquarium" ? "" : std::string("-") + id));
+            games.set(id, g);
+        }
+        cfg.set("games", games).set("device", "Handheld").set("keep", 5).set("carryover", true).set("device_id", "dev-a");
+        d.disk.put("/data", "config.json", cfg.dump(true));
+        d.kill(); d.start(); d.settle();
+        // The first game's name: from the top buttons, down past Search/Sort (and the filters when they show: their first, "All", is harmless to choose) to the first tile
+        auto first_game = [&]() -> std::string
+        {
+            while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+            for (int i = 0; i < 6; ++i) { d.press(Key::Up); }
+            d.press(Key::Down); d.press(Key::Down);
+            d.press(Key::Accept);
+            if (d.app->screen_depth() == 1) { d.press(Key::Down); d.press(Key::Accept); }   // that was the filters
+            const std::string name = d.app->screen_title();
+            while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+            return name;
+        };
+        const std::string byName = first_game();
+        check(byName == "Aardvark Quest", "the library is sorted by name: " + byName);
+        // the search button is under Sync all / Add game: Up to the buttons, Down to Search
+        auto to_search = [&]() { for (int i = 0; i < 6; ++i) { d.press(Key::Up); } d.press(Key::Down); };
+        to_search();
+        d.press(Key::Accept);                       // the keyboard
+        check(d.app->screen_depth() == 2, "Search opens the keyboard");
+        for (const char c : std::string("RUN")) { d.app->handle(Event::text(static_cast<uint32_t>(c))); }   // not case sensitive
+        d.press(Key::Accept);
+        check(d.app->screen_depth() == 1, "and typing is done");
+        const std::string found = first_game();
+        check(found == "Zebra Run", "a search keeps the games with the words in their name: " + found);
+        // X clears it
+        to_search();
+        d.press(Key::Alt1);
+        const std::string cleared = first_game();
+        check(cleared == "Aardvark Quest", "X clears the search: " + cleared);
+        // a search nothing matches leaves no game to open (Accept lands on "Add game")
+        to_search();
+        d.press(Key::Accept);
+        for (const char c : std::string("qqq")) { d.app->handle(Event::text(static_cast<uint32_t>(c))); }
+        d.press(Key::Accept);
+        const std::string none = first_game();
+        check(none != "Aardvark Quest" && none != "Zebra Run" && none != "Insaniquarium Deluxe", "no match leaves no game to open: " + none);
+        to_search(); d.press(Key::Alt1);
+        // Sort: it is kept in the settings file
+        to_search(); d.press(Key::Right); d.press(Key::Accept);
+        check(d.app->screen_depth() == 2, "Sort opens a list");
+        d.press(Key::Down); d.press(Key::Accept);   // by last sync
+        std::string cfgText;
+        d.disk.read("/data", "config.json", cfgText);
+        check(cfgText.find("\"library_sort\"") != std::string::npos && cfgText.find("recent") != std::string::npos, "the order is kept in the settings file");
+        d.kill(); d.start(); d.settle();
+        to_search(); d.press(Key::Right);
+        d.press(Key::Accept); d.press(Key::Back);   // the list opens on the kept order and Back leaves it alone
+        check(d.app->screen_depth() == 1, "and Back from the sort list changes nothing");
+    }
+
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----
     {
         auto layout = [&](const std::string &configText, bool &written, std::string &deviceId) {
