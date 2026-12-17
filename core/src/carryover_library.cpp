@@ -108,7 +108,8 @@ namespace gss::carryover
         {
             Json doc;
             if (!Json::parse(text, doc) || !doc.is_object()) { error = "library.json is not a library"; return false; }
-            if (doc.has("version") && doc.get("version").num(2) > LIBRARY_VERSION_KNOWN) { error = "The shared library was written by a newer Carryover than this one understands. Update this device."; return false; }
+            // A newer catalog is read as far as it can be understood and never written (Carryover's own rule for its older clients).
+            library.m_read_only = doc.has("version") && doc.get("version").num(2) > LIBRARY_VERSION_KNOWN;
             if (doc.has("games") && !doc.get("games").is_array()) { error = "library.json has no list of games"; return false; }
             for (const Json &game : doc.get("games").items()) { if (!game.is_object() || game.get("id").str().empty()) { error = "library.json has a game without an id"; return false; } }
             if (doc.has("emulators") && !doc.get("emulators").is_array()) { error = "library.json has no list of emulators"; return false; }
@@ -639,6 +640,7 @@ namespace gss::carryover
             if (first == Result::NotFound) { startText.clear(); }
             Library library;
             if (!Library::parse(startText, library, error)) { return false; }
+            if (library.read_only()) { error = NEWER_LIBRARY_MESSAGE; return false; }
             const std::string before = library.dump();
             error.clear();
             if (!edit(library, error)) { if (error.empty()) { error = "the change was refused"; } return false; }

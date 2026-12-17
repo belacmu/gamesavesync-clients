@@ -98,8 +98,12 @@ void test_carryover_library()
         CHECK(Library::parse("", library, error) && library.games().empty());            // no library yet
         CHECK(!Library::parse("not json", library, error));
         CHECK(!Library::parse("[1,2]", library, error));
-        CHECK(!Library::parse(R"({"version": 4, "games": []})", library, error) && error.find("newer") != std::string::npos);   // never read or rewritten
-        CHECK(Library::parse(R"({"version": 3, "games": []})", library, error));
+        // a newer catalog is read as far as it can be understood, and is marked so that nothing writes it back
+        CHECK(Library::parse(R"({"version": 4, "games": [{"id": "g-new", "name": "From The Future", "futureField": {"x": 1}}]})", library, error));
+        CHECK(library.read_only() && library.games().size() == size_t(1) && library.games()[0].name == "From The Future");
+        CHECK(!Library::parse(R"({"version": 4, "games": {}})", library, error));   // still has to be a catalog
+        CHECK(Library::parse(R"({"version": 3, "games": []})", library, error) && !library.read_only());
+        CHECK(Library::parse("", library, error) && !library.read_only());
         CHECK(!Library::parse(R"({"version": 2, "games": [{"name": "no id"}]})", library, error));
         CHECK(!Library::parse(R"({"version": 2, "games": {}})", library, error));
         CHECK(Library::parse(their_library(), library, error));
@@ -533,8 +537,9 @@ void test_carryover_library()
         const Json merged = parse_json(text);
         CHECK_EQ(game_json(merged, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee").get("name").str(), std::string("Mario Kart 8 Deluxe"));   // theirs survived
         CHECK(game_json(merged, STEAM_ID).get("devices").get("switch-1").is_object());                                                  // and ours is in
-        // a newer catalog is refused and left untouched
+        // a newer catalog can be read, but a change to it is refused and the file is left untouched
         base.write("library.json", R"({"version":9,"games":[]})");
+        { Library peek; std::string peekError; CHECK(read_library(cloud, peek, peekError) && peek.read_only()); }   // reading it works
         CHECK(!register_it(raced));
         CHECK(error.find("newer") != std::string::npos);
         CHECK(base.read("library.json", text) == Result::Ok && text == R"({"version":9,"games":[]})");

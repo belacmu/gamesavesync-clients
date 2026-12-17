@@ -1,7 +1,7 @@
 // Carryover's shared game list, `library.json` in the cloud folder: which game is which, the save slots each game has, and where each device keeps them.
 // Other devices (and Carryover itself) edit the same file, so this is written as a guest: it changes only what belongs to this device and to the
 // one game it is registering, and leaves everything else in the document exactly as it found it (unknown fields included, which is why it works on
-// the JSON tree and not on a fixed record). A catalog written by a newer Carryover than this understands is never read or rewritten.
+// the JSON tree and not on a fixed record). A catalog written by a newer Carryover than this understands is read, never rewritten (`read_only()`; `update_library` refuses).
 //
 //   {"version":2,"games":[{"id":"<uuid>","name":..,"storeAppId":"413150","slots":[{"key","label","include","exclude"}],
 //                          "emulators":[{"emulatorId","shareWith","slots":[..]}],
@@ -31,6 +31,8 @@
 namespace gss::carryover
 {
     constexpr int LIBRARY_VERSION_KNOWN = 3;
+    /// What a player is told when a change to the shared library is refused because a newer Carryover wrote it.
+    constexpr const char *NEWER_LIBRARY_MESSAGE = "The shared library was written by a newer Carryover than this one understands, so it is read but not changed. Update this device.";
 
     struct SlotInfo
     {
@@ -97,9 +99,11 @@ namespace gss::carryover
     {
         public:
             Library();
-            /// Empty text is an empty library. False (with the reason) for text that is not a catalog or is from a newer Carryover.
+            /// Empty text is an empty library. False (with the reason) for text that is not a catalog. A catalog from a newer Carryover parses but is `read_only()`.
             static bool parse(const std::string &text, Library &out, std::string &error);
             std::string dump() const;
+            /// True when a newer Carryover wrote it: look, never change or write it back.
+            bool read_only() const { return m_read_only; }
 
             std::vector<GameInfo> games() const;   // not the trash
             bool game(const std::string &id, GameInfo &out) const;
@@ -148,6 +152,7 @@ namespace gss::carryover
             Json *game_node(const std::string &id);
             const Json *game_node(const std::string &id) const;
             Json m_doc;
+            bool m_read_only{};
     };
 
     struct Registration
