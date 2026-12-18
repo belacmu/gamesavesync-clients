@@ -47,7 +47,7 @@ rm -f "$TMPDB" "$TMPDB.gz" "$TMPDB.tsv"
 echo "== checking out $REF in a scratch copy and running the referee"
 WORK="$(mktemp -d /tmp/gss-upstream.XXXXXX)"
 git -C "$DIR" worktree add -q --detach "$WORK/src" "$REF"
-( cd core && clang++ -std=c++17 -O1 -g -Iinclude src/*.cpp tools/carryover/interop_driver.cpp ../shells/desktop/platform.cpp -o build/interop_driver -lz -lcurl )
+( cd core && mkdir -p build && clang++ -std=c++17 -O1 -g -Iinclude src/*.cpp tools/carryover/interop_driver.cpp ../shells/desktop/platform.cpp -o build/interop_driver -lz -lcurl )
 cp core/tools/carryover/interop_test.go core/tools/carryover/switch_format_interop_test.go core/tools/carryover/differential_test.go core/tools/carryover/restore_interop_test.go core/tools/carryover/zstd_interop_test.go core/tools/carryover/multislot_interop_test.go "$WORK/src/internal/cloudsync/syncer/"
 cp core/tools/carryover/library_interop_test.go core/tools/carryover/launch_interop_test.go core/tools/carryover/leftover_interop_test.go core/tools/carryover/devices_interop_test.go "$WORK/src/internal/core/"
 cp core/tools/carryover/rclone_interop_test.go "$WORK/src/internal/cloudsync/cloud/"
