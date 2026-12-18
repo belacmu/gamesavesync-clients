@@ -7,6 +7,7 @@ namespace gss
 {
     bool MemoryFiles::exists(const std::string &root)
     {
+        std::lock_guard<std::recursive_mutex> guard(lock);
         if (roots.count(root)) { return true; }
         const std::string prefix = root + "/";
         for (const auto &[key, value] : data)
@@ -18,6 +19,7 @@ namespace gss
 
     bool MemoryFiles::list(const std::string &root, std::vector<FileEntry> &out)
     {
+        std::lock_guard<std::recursive_mutex> guard(lock);
         out.clear();
         const std::string prefix = root + "/";
         for (const auto &[key, value] : data)
@@ -31,6 +33,7 @@ namespace gss
 
     bool MemoryFiles::read(const std::string &root, const std::string &path, std::string &out)
     {
+        std::lock_guard<std::recursive_mutex> guard(lock);
         auto found = data.find(root + "/" + path);
         if (found == data.end()) { return false; }
         ++reads;
@@ -81,6 +84,7 @@ namespace gss
 
     std::unique_ptr<FileReader> MemoryFiles::begin_read(const std::string &root, const std::string &path)
     {
+        std::lock_guard<std::recursive_mutex> guard(lock);
         auto found = data.find(root + "/" + path);
         if (found == data.end()) { return nullptr; }
         ++reads;
@@ -90,6 +94,7 @@ namespace gss
 
     bool MemoryFiles::write(const std::string &root, const std::string &path, const std::string &contents)
     {
+        std::lock_guard<std::recursive_mutex> guard(lock);
         if (fail_writes) { return false; }
         if (writes_until_failure == 0) { return false; }
         if (writes_until_failure > 0) { --writes_until_failure; }
@@ -101,6 +106,7 @@ namespace gss
 
     bool MemoryFiles::children(const std::string &dir, std::vector<DirEntry> &out)
     {
+        std::lock_guard<std::recursive_mutex> guard(lock);
         out.clear();
         const std::string prefix = dir.empty() || dir.back() == '/' ? dir : dir + "/";
         std::set<std::string> dirs, files;
@@ -124,7 +130,7 @@ namespace gss
         return true;
     }
 
-    bool MemoryFiles::remove(const std::string &root, const std::string &path) { return data.erase(root + "/" + path) > 0; }
+    bool MemoryFiles::remove(const std::string &root, const std::string &path) { std::lock_guard<std::recursive_mutex> guard(lock); return data.erase(root + "/" + path) > 0; }
 
     std::string FakeClock::stamp()
     {

@@ -2,7 +2,7 @@
 # What changed in Carryover since the version we follow, and does our port still agree with it?
 #   sh tools/upstream-check.sh            report only: what changed upstream in the paths we follow (fetches the newest upstream)
 #   UPDATE_DB=1 sh tools/upstream-check.sh   also take upstream's game database (recipes/gamedb/games.tsv) if it differs
-#   RUN=1 sh tools/upstream-check.sh      then rebuild our driver and run the nine Go tests against that version (runs upstream's code, and `go` downloads its modules)
+#   RUN=1 sh tools/upstream-check.sh      then rebuild our driver and run the ten Go tests against that version (runs upstream's code, and `go` downloads its modules)
 # Environment: UPSTREAM_DIR (default ~/.cache/carryover-upstream), UPSTREAM_FETCH=0 (do not touch the network), UPSTREAM_REF (default: upstream's main), DIFF_SEEDS (default 200).
 set -e
 cd "$(dirname "$0")/.."
@@ -48,12 +48,12 @@ echo "== checking out $REF in a scratch copy and running the referee"
 WORK="$(mktemp -d /tmp/gss-upstream.XXXXXX)"
 git -C "$DIR" worktree add -q --detach "$WORK/src" "$REF"
 ( cd core && clang++ -std=c++17 -O1 -g -Iinclude src/*.cpp tools/carryover/interop_driver.cpp ../shells/desktop/platform.cpp -o build/interop_driver -lz -lcurl )
-cp core/tools/carryover/interop_test.go core/tools/carryover/switch_format_interop_test.go core/tools/carryover/differential_test.go core/tools/carryover/restore_interop_test.go core/tools/carryover/zstd_interop_test.go "$WORK/src/internal/cloudsync/syncer/"
+cp core/tools/carryover/interop_test.go core/tools/carryover/switch_format_interop_test.go core/tools/carryover/differential_test.go core/tools/carryover/restore_interop_test.go core/tools/carryover/zstd_interop_test.go core/tools/carryover/multislot_interop_test.go "$WORK/src/internal/cloudsync/syncer/"
 cp core/tools/carryover/library_interop_test.go core/tools/carryover/launch_interop_test.go core/tools/carryover/leftover_interop_test.go core/tools/carryover/devices_interop_test.go "$WORK/src/internal/core/"
 cp core/tools/carryover/rclone_interop_test.go "$WORK/src/internal/cloudsync/cloud/"
 export GSS_INTEROP_BIN="$ROOT/core/build/interop_driver" GSS_RECIPE="$ROOT/recipes/draft/stardew-valley.v1.json" GSS_DIFF_SEEDS="${DIFF_SEEDS:-200}"
 status=0
-( cd "$WORK/src" && go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS' && go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' && go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS ) || status=1
+( cd "$WORK/src" && go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS|TestMultiSlotInteropWithGSS' && go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' && go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS ) || status=1
 # Fresh fixture cases from that version's engine, read by our core (fixtures/README.md)
 if [ $status = 0 ]; then
   cp fixtures/generate_fixtures_test.go "$WORK/src/internal/cloudsync/syncer/"

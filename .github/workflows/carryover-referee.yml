@@ -1,0 +1,42 @@
+name: carryover referee
+# Our port is checked against Carryover's own code, not against our reading of it: Carryover's Go engine and library store run our C++ core (core/tools/carryover/)
+# on the same cloud folders and catalogs and must agree on every byte (tools/upstream-check.sh).
+#   pinned: on every push, against the Carryover commit UPSTREAM.md says we follow. A change here that makes us disagree with it fails.
+#   latest: every Monday (and by hand), against Carryover's newest main. A failure means upstream moved in a way we have to follow: read the log's changelog first.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+jobs:
+  pinned:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang make zlib1g-dev libcurl4-openssl-dev python3
+      - name: Fetch Carryover
+        run: git clone -q https://github.com/akfaiz/carryover "$HOME/.cache/carryover-upstream"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: /home/runner/.cache/carryover-upstream/go.mod
+      - name: Referee tests against the pinned Carryover
+        run: |
+          PIN=$(sed -n 's/^PIN="\([0-9a-f]*\)".*/\1/p' tools/upstream-check.sh)
+          UPSTREAM_FETCH=0 UPSTREAM_REF="$PIN" RUN=1 DIFF_SEEDS=60 sh tools/upstream-check.sh
+  latest:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang make zlib1g-dev libcurl4-openssl-dev python3
+      - name: Fetch Carryover
+        run: git clone -q https://github.com/akfaiz/carryover "$HOME/.cache/carryover-upstream"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: /home/runner/.cache/carryover-upstream/go.mod
+      - name: Referee tests against Carryover's newest main (the log starts with what changed)
+        run: UPSTREAM_FETCH=0 UPSTREAM_REF=origin/main RUN=1 sh tools/upstream-check.sh

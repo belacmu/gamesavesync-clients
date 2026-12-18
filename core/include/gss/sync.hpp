@@ -44,6 +44,13 @@ namespace gss
         std::string slot{"saves"};
         std::vector<std::string> include, exclude;   // the slot's filters, the same on every device
         std::string group;                       // "pc" (shared with the PC, converted here if the form differs) or "emulation"
+        /// The game's other save locations that this device has a folder for: they sync with the one above, each to its own place in the cloud folder.
+        struct Extra
+        {
+            std::string slot, root;
+            std::vector<std::string> include, exclude;
+        };
+        std::vector<Extra> more;
     };
 
     /// A game as this device sees it: the recipe, the location chosen for this device, and the resolved save root.

@@ -156,8 +156,10 @@ namespace gss::carryover
             std::vector<std::string> setup_devices(const std::string &gameId, const std::string &emulatorId) const;
             /// The save folders the other devices have for the game (its own and any emulator's), by device name.
             std::vector<Elsewhere> folders_elsewhere(const std::string &gameId, const std::string &exceptDeviceId) const;
-            /// The folders the other devices have for one of the game's own save slots, by device name.
-            std::vector<Elsewhere> slot_folders(const std::string &gameId, const std::string &slotKey, const std::string &exceptDeviceId) const;
+            /// The folders the other devices have for one slot of the game's own save ("" emulator) or of a profile, by device name.
+            std::vector<Elsewhere> slot_folders(const std::string &gameId, const std::string &emulatorId, const std::string &slotKey, const std::string &exceptDeviceId) const;
+            /// The slots of the game's own save ("" emulator) or of an emulator's profile (the other profile's, for one that shares its cloud save).
+            std::vector<SlotInfo> slots_of(const std::string &gameId, const std::string &emulatorId) const;
             /// True if the device has any path for the game, in the game's own profile or any emulator's.
             bool set_up_on(const std::string &gameId, const std::string &deviceId) const;
             /// Where this device keeps a profile's slots ("" profile = the game's own).
@@ -174,13 +176,20 @@ namespace gss::carryover
             std::string add_game(const std::string &name, const std::string &storeAppId, const std::string &seed, const std::string &now, std::string &error);
             /// A native save slot for the game, if it has none of that name. Changes the game's shared settings (so also its `updatedAt`) only if it adds one.
             bool ensure_native_slot(const std::string &gameId, const SlotInfo &slot, const std::string &now, std::string &error);
-            /// Changes a native save slot's label and filters, which every device uses (the Saves card of Carryover's editor). The key never changes. True if anything did;
-            /// then the game's shared settings are newer (`updatedAt`), so the change wins the merge.
-            bool edit_native_slot(const std::string &gameId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
-                                  const std::vector<std::string> &exclude, const std::string &now, std::string &error);
-            /// Removes a native save slot from the game, and this device's folder for it. The game keeps at least one. Other devices' folders for the key and the slot's
-            /// cloud saves are left alone (a Carryover editor does the same): the cloud saves show as a leftover if nothing uses them.
-            bool remove_native_slot(const std::string &gameId, const std::string &key, const std::string &deviceId, const std::string &now, std::string &error);
+            // The save locations (slots) of a game's own save ("" emulator) or of an emulator's profile; a profile that shares another's cloud save uses the other's slots.
+            /// Changes a slot's label and filters, which every device uses (the Saves card of Carryover's editor). The key never changes. True if anything did; then the
+            /// game's shared settings are newer (`updatedAt`), so the change wins the merge.
+            bool edit_slot(const std::string &gameId, const std::string &emulatorId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
+                           const std::vector<std::string> &exclude, const std::string &now, std::string &error);
+            /// Removes a slot, and this device's folder for it. The game keeps at least one. Other devices' folders for the key and the slot's cloud saves are left alone (a
+            /// Carryover editor does the same): the cloud saves show as a leftover if nothing uses them.
+            bool remove_slot(const std::string &gameId, const std::string &emulatorId, const std::string &key, const DeviceRef &device, const std::string &now, std::string &error);
+            /// Adds a slot named `label` (its key is the label as a file-safe word, made unique) with this device's folder for it. `key` says which key it got.
+            bool add_slot(const std::string &gameId, const std::string &emulatorId, const std::string &label, const DeviceRef &device, const std::string &path, const std::string &now,
+                          std::string &key, std::string &error);
+            /// This device's folder for one slot ("" removes it), leaving its other slots' folders as they are. Touches only this device's entry.
+            bool set_slot_path(const std::string &gameId, const DeviceRef &device, const std::string &emulatorId, const std::string &key, const std::string &path,
+                               const std::string &now, std::string &error);
             /// Creates the emulator record if it is missing and puts this device in its list. An existing record's own name and platforms are left alone.
             bool ensure_emulator(const std::string &emulatorId, const EmulatorSpec &spec, const DeviceRef &device, const std::string &now, std::string &error);
             /// The game's profile for an emulator, with a slot if it has none. Changes the game's shared settings (so also its `updatedAt`) only if it adds something.
@@ -233,6 +242,7 @@ namespace gss::carryover
             bool restore_leftover(const std::string &key, const std::vector<SlotInfo> &slots, const DeviceRef &device, const std::string &now, std::string &gameId, std::string &error);
 
         private:
+            static Json *slots_holder(Json &game, const std::string &emulatorId);
             /// Drops the settings of forgotten devices that are not newer than when the device was forgotten. True if there was any.
             bool prune_forgotten();
             void mark_forgotten(const std::string &id, const std::string &now);
@@ -250,6 +260,9 @@ namespace gss::carryover
         bool created{};          // the game was not in the library before
         Group group{Group::PcCompatible};
         std::string emulator_id; // for the emulation group: the profile
+        /// The game's other slots, and this device's folder for each that has one: a game with several save locations syncs them all.
+        std::vector<SlotInfo> others;
+        std::map<std::string, std::string> other_paths;
     };
 
     struct GameSpec

@@ -55,8 +55,18 @@ int main(int argc, char **argv)
     if (argc < 8) { std::fprintf(stderr, "usage: interop_driver cloudDir stateDir deviceId deviceName game slot=dir command [resolution]\n"); return 2; }
     const std::string cloudDir = argv[1], stateDir = argv[2], deviceId = argv[3], deviceName = argv[4], game = argv[5], slotArg = argv[6], command = argv[7];
     const std::string resolutionArg = argc > 8 ? argv[8] : "";
-    const size_t eq = slotArg.find('=');
-    if (eq == std::string::npos) { return 2; }
+    // The slots this device syncs: "<slot>=<dir>", several joined with "|" (a game with several save locations).
+    std::vector<std::pair<std::string, std::string>> slotArgs;
+    for (size_t from = 0; from <= slotArg.size();)
+    {
+        const size_t bar = slotArg.find('|', from);
+        const std::string one = slotArg.substr(from, bar == std::string::npos ? std::string::npos : bar - from);
+        const size_t at = one.find('=');
+        if (at == std::string::npos) { return 2; }
+        slotArgs.push_back({one.substr(0, at), one.substr(at + 1)});
+        if (bar == std::string::npos) { break; }
+        from = bar + 1;
+    }
 
     // GSS_UNPACK_MEMORY=<bytes>: unpack compressed saves in that little memory, as the Switch job does.
     struct Files : gssdesktop::PosixFiles
@@ -67,7 +77,9 @@ int main(int argc, char **argv)
     files.make_dirs(cloudDir);
     files.make_dirs(stateDir);
     FolderCloud cloud(files, cloudDir);
-    carryover::Slot slot{slotArg.substr(0, eq), slotArg.substr(eq + 1), {}, {}};
+    std::vector<carryover::Slot> slots;
+    for (const auto &[key, dir] : slotArgs) { slots.push_back(carryover::Slot{key, dir, {}, {}}); }
+    carryover::Slot &slot = slots[0];
     // The slot's filters are the game's, shared by every device: read them from library.json (the cloud key is "<game id>" or "<game id>.<emulator id>").
     {
         carryover::Library library;
@@ -77,7 +89,7 @@ int main(int argc, char **argv)
         {
             std::vector<carryover::SlotInfo> candidates = info.slots;
             for (const carryover::ProfileInfo &profile : info.profiles) { for (const carryover::SlotInfo &s : profile.slots) { candidates.push_back(s); } }
-            for (const carryover::SlotInfo &s : candidates) { if (s.key == slot.key) { slot.include = s.include; slot.exclude = s.exclude; break; } }
+            for (carryover::Slot &mine : slots) { for (const carryover::SlotInfo &s : candidates) { if (s.key == mine.key) { mine.include = s.include; mine.exclude = s.exclude; break; } } }
         }
     }
     gss::Recipe recipe;
@@ -92,7 +104,6 @@ int main(int argc, char **argv)
         if (from && to) { slot.to_cloud = recipe.find_transform(from, to); slot.from_cloud = recipe.find_transform(to, from); }
     }
     carryover::Syncer syncer(cloud, files, clock, carryover::Device{deviceId, deviceName}, stateDir, 3, &zlibCodec);
-    const std::vector<carryover::Slot> slots{slot};
 
     if (command == "register")
     {
@@ -183,8 +194,8 @@ int main(int argc, char **argv)
         std::string error;
         const bool ok = carryover::update_library(cloud, [&](carryover::Library &library, std::string &e)
         {
-            if (command == "edit-slot") { return library.edit_native_slot(argv[8], argv[9], argv[10], split(argv[11]), split(argc > 12 ? argv[12] : ""), now, e); }
-            return library.remove_native_slot(argv[8], argv[9], deviceId, now, e);
+            if (command == "edit-slot") { return library.edit_slot(argv[8], "", argv[9], argv[10], split(argv[11]), split(argc > 12 ? argv[12] : ""), now, e); }
+            return library.remove_slot(argv[8], "", argv[9], carryover::DeviceRef{deviceId, deviceName, "linux"}, now, e);
         }, error);
         std::printf("OK=%d MSG=%s\n", ok ? 1 : 0, error.c_str());
         return 0;

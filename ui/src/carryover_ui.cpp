@@ -428,6 +428,13 @@ namespace gssui
             binding->include = strings_of(stored.get("include"));
             binding->exclude = strings_of(stored.get("exclude"));
             binding->group = stored.get("group").str();
+            for (const gss::Json &item : stored.get("more").items())
+            {
+                gss::CarryoverBinding::Extra extra;
+                extra.slot = item.get("slot").str(); extra.root = item.get("root").str();
+                extra.include = strings_of(item.get("include")); extra.exclude = strings_of(item.get("exclude"));
+                if (!extra.slot.empty() && !extra.root.empty()) { binding->more.push_back(std::move(extra)); }
+            }
             return binding;
         };
         if (good) { job.binding = from_stored(); return true; }
@@ -456,6 +463,8 @@ namespace gssui
         }
         request.game.save_path = job.root;
         request.game.group = wanted;
+        // A game with several save locations: this device keeps syncing the one it did, so its folder is not put in another location when the library changes.
+        if (stored.has("key") && stored.get("group").str() == group_name(wanted)) { request.game.slot_key = stored.get("slot").str(); }
         request.game.emulator.name = stored.get("link_emulator_name").str().empty() ? gss::carryover::default_emulator_name(*location) : stored.get("link_emulator_name").str();
         if (request.game.emulator.name.empty() && wanted == gss::carryover::Group::Emulation)
         {
@@ -478,6 +487,13 @@ namespace gssui
         binding->include = reg.slot.include;
         binding->exclude = reg.slot.exclude;
         binding->group = group_name(reg.group);
+        // The game's other save locations, each with this device's folder: they are synced along with the main one. One without a folder here waits for one.
+        for (const gss::carryover::SlotInfo &other : reg.others)
+        {
+            const auto found = reg.other_paths.find(other.key);
+            if (found == reg.other_paths.end()) { continue; }
+            binding->more.push_back(gss::CarryoverBinding::Extra{other.key, found->second, other.include, other.exclude});
+        }
 
         // How this device starts the game goes into the library as well, in Carryover's words, so the shared library says it for every device (best effort: the
         // game is registered and synced either way).
@@ -498,6 +514,14 @@ namespace gssui
         gss::Json entry = gss::Json::object();
         entry.set("key", binding->key).set("slot", binding->slot).set("group", binding->group).set("game_id", reg.game_id).set("bound_at", now);
         entry.set("include", strings_json(binding->include)).set("exclude", strings_json(binding->exclude));
+        gss::Json more = gss::Json::array();
+        for (const gss::CarryoverBinding::Extra &extra : binding->more)
+        {
+            gss::Json item = gss::Json::object();
+            item.set("slot", extra.slot).set("root", extra.root).set("include", strings_json(extra.include)).set("exclude", strings_json(extra.exclude));
+            more.push(item);
+        }
+        entry.set("more", more);
         if (stored.has("link_game_id")) { entry.set("link_game_id", stored.get("link_game_id").str()); }
         if (stored.has("link_emulator_name")) { entry.set("link_emulator_name", stored.get("link_emulator_name").str()); }
         if (!choice.empty()) { entry.set("choice", choice); }
@@ -528,6 +552,33 @@ namespace gssui
         std::lock_guard<std::mutex> lock(g_mutex);
         const gss::Json entry = load_file(model).get("games").get(gameId);
         return entry.get("game_id").str().empty() ? entry.get("link_game_id").str() : entry.get("game_id").str();
+    }
+
+    std::string carryover_bound_slot(Model &model, const std::string &gameId)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        return load_file(model).get("games").get(gameId).get("slot").str();
+    }
+
+    std::string carryover_emulator_id(Model &model, const std::string &gameId)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const std::string key = load_file(model).get("games").get(gameId).get("key").str();
+        const size_t dot = key.find('.');
+        return dot == std::string::npos ? std::string() : key.substr(dot + 1);
+    }
+
+    void carryover_refresh_binding(Model &model, const std::string &gameId)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        gss::Json file = load_file(model);
+        gss::Json games = file.get("games");
+        if (!games.get(gameId).is_object()) { return; }
+        gss::Json entry = games.get(gameId);
+        entry.set("bound_at", 0);   // read the library again the next time the game is looked at
+        games.set(gameId, entry);
+        file.set("games", games);
+        save_file(model, file);
     }
 
     // A change that finds nothing to do (already in the trash, already restored) is not an error: another device got there first, which is what the player wanted.
@@ -596,7 +647,7 @@ namespace gssui
         return gss::carryover::purge_saves(*cloud, {key}, error);
     }
 
-    bool carryover_read_save_locations(Model &model, const std::string &libraryId, std::vector<SaveLocation> &out, std::string &error)
+    bool carryover_read_save_locations(Model &model, const std::string &gameId, const std::string &libraryId, std::vector<SaveLocation> &out, std::string &error)
     {
         out.clear();
         if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
@@ -607,10 +658,12 @@ namespace gssui
         if (!gss::carryover::read_library(*cloud, library, error)) { return false; }
         gss::carryover::GameInfo game;
         if (!library.game(libraryId, game) || game.deleted) { error = "That game is no longer in the shared library."; return false; }
-        const std::map<std::string, std::string> mine = library.device_paths(libraryId, model.device_id(), "");
-        for (const gss::carryover::SlotInfo &slot : game.slots)
+        const std::string emulatorId = carryover_emulator_id(model, gameId), main = carryover_bound_slot(model, gameId);
+        const std::map<std::string, std::string> mine = library.device_paths(libraryId, model.device_id(), emulatorId);
+        for (const gss::carryover::SlotInfo &slot : library.slots_of(libraryId, emulatorId))
         {
-            SaveLocation row{slot.key, slot.label.empty() ? slot.key : slot.label, slot.include, slot.exclude, "", library.slot_folders(libraryId, slot.key, model.device_id())};
+            SaveLocation row{slot.key, slot.label.empty() ? slot.key : slot.label, slot.include, slot.exclude, "", slot.key == main || (main.empty() && out.empty()),
+                             library.slot_folders(libraryId, emulatorId, slot.key, model.device_id())};
             const auto found = mine.find(slot.key);
             if (found != mine.end()) { row.here = found->second; }
             out.push_back(std::move(row));
@@ -618,15 +671,41 @@ namespace gssui
         return true;
     }
 
-    bool carryover_edit_save_location(Model &model, const std::string &libraryId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
-                                      const std::vector<std::string> &exclude, std::string &error)
+    bool carryover_edit_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, const std::string &label,
+                                      const std::vector<std::string> &include, const std::vector<std::string> &exclude, std::string &error)
     {
-        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.edit_native_slot(libraryId, key, label, include, exclude, now, e); return e.empty(); }, error);
+        const std::string emulatorId = carryover_emulator_id(model, gameId);
+        const bool ok = edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.edit_slot(libraryId, emulatorId, key, label, include, exclude, now, e); return e.empty(); }, error);
+        if (ok) { carryover_refresh_binding(model, gameId); }
+        return ok;
     }
 
-    bool carryover_remove_save_location(Model &model, const std::string &libraryId, const std::string &key, std::string &error)
+    bool carryover_remove_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, std::string &error)
     {
-        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.remove_native_slot(libraryId, key, model.device_id(), now, e); return e.empty(); }, error);
+        const std::string emulatorId = carryover_emulator_id(model, gameId);
+        const gss::carryover::DeviceRef device{model.device_id(), model.device(), os_of(model)};
+        const bool ok = edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.remove_slot(libraryId, emulatorId, key, device, now, e); return e.empty(); }, error);
+        if (ok) { carryover_refresh_binding(model, gameId); }
+        return ok;
+    }
+
+    bool carryover_add_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &label, const std::string &path, std::string &error)
+    {
+        const std::string emulatorId = carryover_emulator_id(model, gameId);
+        const gss::carryover::DeviceRef device{model.device_id(), model.device(), os_of(model)};
+        std::string key;
+        const bool ok = edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.add_slot(libraryId, emulatorId, label, device, path, now, key, e); return e.empty(); }, error);
+        if (ok) { carryover_refresh_binding(model, gameId); }
+        return ok;
+    }
+
+    bool carryover_set_save_location_folder(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, const std::string &path, std::string &error)
+    {
+        const std::string emulatorId = carryover_emulator_id(model, gameId);
+        const gss::carryover::DeviceRef device{model.device_id(), model.device(), os_of(model)};
+        const bool ok = edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.set_slot_path(libraryId, device, emulatorId, key, path, now, e); return e.empty(); }, error);
+        if (ok) { carryover_refresh_binding(model, gameId); }
+        return ok;
     }
 
     bool carryover_can_take_over(const Model &model, const std::string &platform) { return platform.empty() || platform == os_of(model); }

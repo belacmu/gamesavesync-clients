@@ -1267,7 +1267,7 @@ int main()
         b.app->sync_now(); b.pump([&]() { return b.save() == "day 2"; }, 3000);   // it never saw day 2 (it was restored before it looked)
         check(b.save() == "day 1", "and the other device is in step with it");
         // "Back up now" (X) on the same list: this device's saves become a pinned backup, and nothing else changes
-        auto manual_backups = [&]() { int n = 0; for (const auto &entry : cloud.data) { if (entry.first.find("_manual.zip") != std::string::npos) { ++n; } } return n; };
+        auto manual_backups = [&]() { std::lock_guard<std::recursive_mutex> guard(cloud.lock); int n = 0; for (const auto &entry : cloud.data) { if (entry.first.find("_manual.zip") != std::string::npos) { ++n; } } return n; };
         check(manual_backups() == 0, "no backup on request yet");
         a.pump([&]() { return a.app->screen_depth() == 4; }, 5000);   // the "Restored" message
         a.press(Key::Accept);
@@ -1500,7 +1500,7 @@ int main()
         check(trash_rows() == 0, "a game that has been in the trash for over 30 days is stripped of its settings when the Trash opens");
 
         // Leftover cloud saves: the folder of the game deleted for good is still on Drive, and is listed
-        auto folder_exists = [&](const std::string &key) { const std::string prefix = "/cloud/games/" + key + "/"; for (const auto &entry : cloud.data) { if (entry.first.compare(0, prefix.size(), prefix) == 0) { return true; } } return false; };
+        auto folder_exists = [&](const std::string &key) { std::lock_guard<std::recursive_mutex> guard(cloud.lock); const std::string prefix = "/cloud/games/" + key + "/"; for (const auto &entry : cloud.data) { if (entry.first.compare(0, prefix.size(), prefix) == 0) { return true; } } return false; };
         const std::string gameKey = game_node().get("id").str();
         check(folder_exists(gameKey), "(setup) the deleted game's saves are still on Drive");
         d.press(Key::Accept);                                        // its row under "Leftover cloud saves"
@@ -1693,7 +1693,7 @@ int main()
         check(slots().items()[0].get("label").str() == "Farm" && slots().items()[0].get("key").str() == "saves", "renaming keeps the key and changes the label for every device");
         d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
         // its filters: "Only these files" takes a comma-separated list (typed with the symbols page of the keyboard)
-        d.press(Key::Down); d.press(Key::Down); d.press(Key::Down);   // Name, On Desktop, Only these files
+        for (int i = 0; i < 4; ++i) { d.press(Key::Down); }          // Name, Folder on this device, On Desktop, Only these files
         d.press(Key::Accept);
         d.pump([&]() { return false; }, 300);
         for (int i = 0; i < 5; ++i) { d.press(Key::Alt2); }          // the recipe's own filter ("*.dat") is there to begin with: clear it
@@ -1709,20 +1709,63 @@ int main()
         check(filtered.items()[0].get("include").items().size() == 2 && filtered.items()[0].get("include").items()[0].str() == "*.sav" && filtered.items()[0].get("include").items()[1].str() == "*.xml", "the filters are saved as a list: " + filtered.items()[0].dump());
         check(filtered.items()[1].get("label").str() == "Mods", "and the other location is as it was");
         d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
-        // the second location (not synced here) can be removed; the page offers Remove for it only
-        for (int i = 0; i < 12; ++i) { d.press(Key::Down); }
+        // the second location has no folder on this device: it is not synced here until one is chosen
+        const std::string gameKey = library().get("games").items()[0].get("id").str();
+        auto cloud_mods = [&](const std::string &file) { std::string out; cloud.read("/cloud", "games/" + gameKey + "/current/mods/" + file, out); return out; };
+        d.disk.put("/aaa", "a.cfg", "mod settings");
+        check(cloud_mods("a.cfg").empty(), "(setup) nothing of the second location is in the cloud");
+        for (int i = 0; i < 8; ++i) { d.press(Key::Down); }          // ... the second location's "Folder on this device"
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 400);
+        d.press(Key::Down); d.press(Key::Accept);                    // the picker starts at the top: its first folder, "aaa"
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Alt1);                                          // this folder
+        d.pump([&]() { return !library().get("games").items()[0].get("devices").get("dev-a").get("paths").get("mods").str().empty(); }, 4000);
+        check(library().get("games").items()[0].get("devices").get("dev-a").get("paths").get("mods").str() == "/aaa", "the folder is kept for this device in the library, next to the other location's: " + library().get("games").items()[0].get("devices").get("dev-a").dump());
+        check(library().get("games").items()[0].get("devices").get("dev-a").get("paths").has("saves"), "and the first location's folder is still there");
+        d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
+        // the game is synced as a whole now: the second location's files go to their own place in the game's cloud folder
+        for (int i = 0; i < 60 && cloud_mods("a.cfg").empty(); ++i) { clock.time += 30; d.wait(40); }
+        check(cloud_mods("a.cfg") == "mod settings", "the second location is synced with the game");
+        check(!cloud_save(cloud).empty(), "and the first location still is");
+        // another device's change to the second location comes down here
+        {
+            std::string manifestText;
+            cloud.read("/cloud", "games/" + gameKey + "/manifest.json", manifestText);
+            check(manifestText.find("mods/a.cfg") != std::string::npos, "the manifest names the file under its location");
+        }
+        // a location of the game's own can be added with a folder
+        d.disk.put("/aab", "e.dat", "extra");
+        for (int i = 0; i < 20; ++i) { d.press(Key::Down); }
+        d.press(Key::Accept);                                        // Add a save location
+        d.pump([&]() { return false; }, 300);
+        for (const char c : std::string("Screenshots")) { d.app->handle(Event::text(static_cast<uint32_t>(c))); }
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 400);
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);   // the picker's first folders are "aaa" and "aab"
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Alt1);
+        d.pump([&]() { return slots().items().size() == 3; }, 4000);
+        check(slots().items().size() == 3 && slots().items()[2].get("key").str() == "screenshots" && slots().items()[2].get("label").str() == "Screenshots", "Add makes a new save location");
+        check(library().get("games").items()[0].get("devices").get("dev-a").get("paths").get("screenshots").str() == "/aab", "with this device's folder for it");
+        for (int i = 0; i < 60; ++i) { std::string t; if (cloud.read("/cloud", "games/" + gameKey + "/current/screenshots/e.dat", t)) { break; } clock.time += 30; d.wait(40); }
+        { std::string t; check(cloud.read("/cloud", "games/" + gameKey + "/current/screenshots/e.dat", t) && t == "extra", "and it is synced too"); }
+        d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
+        // a location this device does not sync (the second) can be removed; the main one cannot
+        for (int i = 0; i < 13; ++i) { d.press(Key::Down); }         // the second location's rows: heading, Name, Folder, On Desktop, Only, Leave out, Stop syncing, Remove
         d.press(Key::Accept);
         d.pump([&]() { return false; }, 300);
         check(d.app->screen_title() == "Remove save location", "removing asks first: " + d.app->screen_title());
         d.press(Key::Accept);                                        // Cancel
         d.pump([&]() { return false; }, 300);
-        check(slots().items().size() == 2, "Cancel removes nothing");
+        check(slots().items().size() == 3, "Cancel removes nothing");
         d.press(Key::Accept);
         d.pump([&]() { return false; }, 300);
         d.press(Key::Right); d.press(Key::Accept);                   // Remove
-        d.pump([&]() { return slots().items().size() == 1; }, 4000);
-        check(slots().items().size() == 1 && slots().items()[0].get("key").str() == "saves", "the other location is removed from the library");
-        check(!library().get("games").items()[0].get("devices").get("dev-a").get("paths").has("mods"), "and this device keeps its folder for the one that is left");
+        d.pump([&]() { return slots().items().size() == 2; }, 4000);
+        check(slots().items().size() == 2 && slots().items()[0].get("key").str() == "saves", "the location is removed from the library");
+        check(!library().get("games").items()[0].get("devices").get("dev-a").get("paths").has("mods"), "with this device's folder for it");
+        check(library().get("games").items()[0].get("devices").get("dev-a").get("paths").has("saves"), "and this device keeps its folder for the main one");
         d.pump([&]() { return false; }, 1500);
         while (d.app->screen_depth() > 1) { d.press(Key::Back); }
     }

@@ -193,9 +193,12 @@ void test_carryover_library()
         const Json fifth = parse_json(library.dump());
         CHECK_EQ(game_json(fifth, STEAM_ID).get("slots").items().size(), size_t(2));
         CHECK_EQ(game_json(fifth, STEAM_ID).get("updatedAt").str(), NOW);                 // a shared setting changed: it must win the merge
+        // two slots now and none named: the first this device has a folder for is the one it syncs, and the other comes with its folder
         Registration reg6;
-        CHECK(!register_native_game(library, SWITCH, "Stardew Valley", "413150", "nxsave:X", "", NOW, reg6, error));   // two slots now: say which
-        CHECK(error.find("saves, config") != std::string::npos || error.find("config, saves") != std::string::npos);
+        CHECK(register_native_game(library, SWITCH, "Stardew Valley", "413150", "nxsave:X", "", NOW, reg6, error));
+        CHECK_EQ(reg6.slot.key, std::string("saves"));
+        CHECK_EQ(reg6.others.size(), size_t(1));
+        CHECK_EQ(reg6.other_paths.at("config"), std::string("nxsave:0100E65002BB8001"));
     }
 
     // ---- the emulation group: the default for a game nothing says is PC-compatible ----------------------------------------------
@@ -317,13 +320,13 @@ void test_carryover_library()
         spec.slot_key = "a/b";
         CHECK(!register_game(library, SWITCH, spec, false, NOW, reg, error) && !error.empty());
         error.clear();
-        // a profile with two slots needs one named
+        // a profile with two slots and none named: the first; one named is used
         Library two;
         CHECK(Library::parse(R"({"version":2,"games":[{"id":"g1","name":"Two Slots","slots":[],"emulators":[{"emulatorId":"e1","slots":[{"key":"a","label":"A"},{"key":"b","label":"B"}]}],"devices":{}}],
                               "emulators":[{"id":"e1","name":"Eden","devices":{}}]})", two, error));
         GameSpec s2;
         s2.name = "Two Slots"; s2.save_path = "/x"; s2.emulator = EmulatorSpec{"Eden", "", {}};
-        CHECK(!register_game(two, SWITCH, s2, false, NOW, reg, error) && error.find("a, b") != std::string::npos);
+        CHECK(register_game(two, SWITCH, s2, false, NOW, reg, error) && reg.slot.key == "a" && reg.others.size() == 1 && reg.others[0].key == "b");
         s2.slot_key = "b";
         CHECK(register_game(two, SWITCH, s2, false, NOW, reg, error) && reg.slot.key == "b");
     }
@@ -893,7 +896,7 @@ void test_carryover_slots_edit()
     std::string error;
     CHECK(Library::parse(text, library, error));
     Library edited = library;
-    CHECK(edited.edit_native_slot("g1", "saves", "Farm saves", {"*.sav"}, {"*.log"}, NOW, error));
+    CHECK(edited.edit_slot("g1", "", "saves", "Farm saves", {"*.sav"}, {"*.log"}, NOW, error));
     Json doc = parse_json(edited.dump());
     const Json &game = doc.get("games").items()[0];
     CHECK_EQ(game.get("slots").items()[0].get("key").str(), std::string("saves"));
@@ -902,17 +905,17 @@ void test_carryover_slots_edit()
     CHECK_EQ(game.get("slots").items()[0].get("exclude").items()[0].str(), std::string("*.log"));
     CHECK_EQ(game.get("slots").items()[1].get("label").str(), std::string("Mods"));      // the other slot is as it was
     CHECK_EQ(game.get("updatedAt").str(), NOW);                                         // a shared setting changed
-    CHECK(!edited.edit_native_slot("g1", "saves", "Farm saves", {"*.sav"}, {"*.log"}, "2027-01-01T00:00:00.000Z", error) && error.empty());   // no change: nothing written
+    CHECK(!edited.edit_slot("g1", "", "saves", "Farm saves", {"*.sav"}, {"*.log"}, "2027-01-01T00:00:00.000Z", error) && error.empty());   // no change: nothing written
     CHECK_EQ(parse_json(edited.dump()).get("games").items()[0].get("updatedAt").str(), NOW);
-    CHECK(!edited.edit_native_slot("g1", "nope", "x", {}, {}, NOW, error) && !error.empty());
+    CHECK(!edited.edit_slot("g1", "", "nope", "x", {}, {}, NOW, error) && !error.empty());
     error.clear();
     // clearing the filters takes them out of the file; an empty label falls back to the key (as Carryover shows it)
-    CHECK(edited.edit_native_slot("g1", "saves", "", {}, {}, NOW, error));
+    CHECK(edited.edit_slot("g1", "", "saves", "", {}, {}, NOW, error));
     doc = parse_json(edited.dump());
     CHECK(!doc.get("games").items()[0].get("slots").items()[0].has("include") && doc.get("games").items()[0].get("slots").items()[0].get("label").str() == "saves");
 
     Library removing = library;
-    CHECK(removing.remove_native_slot("g1", "mods", "me", NOW, error));
+    CHECK(removing.remove_slot("g1", "", "mods", DeviceRef{"me", "Me", "linux"}, NOW, error));
     doc = parse_json(removing.dump());
     const Json &left = doc.get("games").items()[0];
     CHECK_EQ(left.get("slots").items().size(), static_cast<size_t>(1));
@@ -920,7 +923,70 @@ void test_carryover_slots_edit()
     CHECK_EQ(left.get("devices").get("me").get("updatedAt").str(), NOW);
     CHECK(left.get("devices").get("pc").get("paths").has("mods"));                       // other devices' folders are left alone
     CHECK_EQ(left.get("devices").get("pc").get("updatedAt").str(), std::string("2026-11-01T10:00:00Z"));
-    CHECK(!removing.remove_native_slot("g1", "saves", "me", NOW, error) && !error.empty());   // the last one stays
+    CHECK(!removing.remove_slot("g1", "", "saves", DeviceRef{"me", "Me", "linux"}, NOW, error) && !error.empty());   // the last one stays
     error.clear();
-    CHECK(!removing.remove_native_slot("g1", "mods", "me", NOW, error) && !error.empty());    // already gone
+    CHECK(!removing.remove_slot("g1", "", "mods", DeviceRef{"me", "Me", "linux"}, NOW, error) && !error.empty());    // already gone
+}
+
+
+// Several save locations: registration picks one and keeps the others' folders, a slot can be added with a folder, profiles have slots of their own.
+void test_carryover_several_slots()
+{
+    const std::string NOW = "2026-12-18T10:00:00.000Z";
+    const std::string text = R"({"version":2,"games":[{"id":"g1","name":"Stardew","storeAppId":"413150","slots":[{"key":"saves","label":"Saves"},{"key":"mods","label":"Mods"}],
+      "devices":{"me":{"deviceName":"Me","paths":{"mods":"/m"},"updatedAt":"2026-11-01T10:00:00Z"}},
+      "emulators":[{"emulatorId":"eden","slots":[{"key":"nand","label":"Nand"},{"key":"sd","label":"SD"}]},{"emulatorId":"yuzu","shareWith":"eden"}],
+      "createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-01T10:00:00Z"}],
+     "emulators":[{"id":"eden","name":"Eden","devices":{},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-01T10:00:00Z"}],
+     "devices":{"me":{"name":"Me","platform":"linux","updatedAt":"2026-11-01T10:00:00Z"}}})";
+    Library library;
+    std::string error;
+    CHECK(Library::parse(text, library, error));
+    const DeviceRef me{"me", "Me", "linux"};
+
+    // registering a game with several slots: the slot this device already has a folder for is the one it syncs, the others come with their folders
+    Registration reg;
+    GameSpec spec;
+    spec.name = "Stardew"; spec.store_app_id = "413150"; spec.save_path = "/mods-here"; spec.group = Group::PcCompatible;
+    CHECK(register_game(library, me, spec, false, NOW, reg, error));
+    CHECK_EQ(reg.slot.key, std::string("mods"));
+    CHECK_EQ(reg.others.size(), static_cast<size_t>(1));
+    CHECK_EQ(reg.others[0].key, std::string("saves"));
+    CHECK(reg.other_paths.empty());
+    CHECK_EQ(library.device_paths("g1", "me", "").at("mods"), std::string("/mods-here"));
+    // another slot's folder is set without touching the first; registering again keeps both
+    CHECK(library.set_slot_path("g1", me, "", "saves", "/farm", NOW, error));
+    CHECK(!library.set_slot_path("g1", me, "", "saves", "/farm", NOW, error) && error.empty());
+    CHECK_EQ(library.device_paths("g1", "me", "").size(), static_cast<size_t>(2));
+    Registration again;
+    spec.slot_key = "mods";   // a device that registered before says which slot it syncs (the app remembers it): both slots have a folder now
+    CHECK(register_game(library, me, spec, false, NOW, again, error));
+    CHECK_EQ(again.other_paths.at("saves"), std::string("/farm"));
+    CHECK_EQ(library.device_paths("g1", "me", "").at("saves"), std::string("/farm"));
+    CHECK(library.set_slot_path("g1", me, "", "saves", "", NOW, error));
+    CHECK(library.device_paths("g1", "me", "").count("saves") == 0);
+
+    // a slot is added with its folder; its key is its name as a word, made unique
+    std::string key;
+    CHECK(library.add_slot("g1", "", "Mod Settings!", me, "/ms", NOW, key, error));
+    CHECK_EQ(key, std::string("mod-settings"));
+    CHECK(library.add_slot("g1", "", "Mod settings", me, "/ms2", NOW, key, error));
+    CHECK_EQ(key, std::string("mod-settings-2"));
+    CHECK_EQ(library.slots_of("g1", "").size(), static_cast<size_t>(4));
+    CHECK_EQ(library.device_paths("g1", "me", "").at("mod-settings-2"), std::string("/ms2"));
+    CHECK(!library.add_slot("g1", "", "", me, "/x", NOW, key, error) && !error.empty());
+    error.clear();
+
+    // an emulator's profile has its own slots; a profile that shares has the other's
+    CHECK_EQ(library.slots_of("g1", "eden").size(), static_cast<size_t>(2));
+    CHECK_EQ(library.slots_of("g1", "yuzu").size(), static_cast<size_t>(2));
+    CHECK(library.edit_slot("g1", "yuzu", "sd", "Memory card", {}, {}, NOW, error));
+    CHECK_EQ(library.slots_of("g1", "eden")[1].label, std::string("Memory card"));
+    CHECK_EQ(library.slots_of("g1", "").size(), static_cast<size_t>(4));   // the game's own slots are not the profile's
+    CHECK(library.add_slot("g1", "eden", "Shaders", me, "/shaders", NOW, key, error));
+    CHECK_EQ(library.device_paths("g1", "me", "eden").at("shaders"), std::string("/shaders"));
+    CHECK(library.device_paths("g1", "me", "").count("shaders") == 0);
+    CHECK(library.remove_slot("g1", "eden", "shaders", me, NOW, error));
+    CHECK(library.device_paths("g1", "me", "eden").empty());
+    CHECK(!library.edit_slot("g1", "nobody", "x", "x", {}, {}, NOW, error) && !error.empty());
 }

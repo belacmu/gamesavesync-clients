@@ -262,14 +262,15 @@ namespace gss::carryover
         return names;
     }
 
-    std::vector<Elsewhere> Library::slot_folders(const std::string &gameId, const std::string &slotKey, const std::string &exceptDeviceId) const
+    std::vector<Elsewhere> Library::slot_folders(const std::string &gameId, const std::string &emulatorId, const std::string &slotKey, const std::string &exceptDeviceId) const
     {
         std::vector<Elsewhere> found;
         const Json *node = game_node(gameId);
         if (!node) { return found; }
         for (const auto &[deviceId, entry] : node->get("devices").members())
         {
-            const std::string path = entry.get("paths").get(slotKey).str();
+            const Json &paths = emulatorId.empty() ? entry.get("paths") : entry.get("emulators").get(emulatorId).get("paths");
+            const std::string path = paths.get(slotKey).str();
             if (deviceId == exceptDeviceId || path.empty()) { continue; }
             found.push_back({entry.get("deviceName").str().empty() ? deviceId : entry.get("deviceName").str(), path});
         }
@@ -735,12 +736,62 @@ namespace gss::carryover
         return true;
     }
 
-    bool Library::edit_native_slot(const std::string &gameId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
-                                   const std::vector<std::string> &exclude, const std::string &now, std::string &error)
+    namespace
+    {
+        // The slots a profile has, whether its own or those of the profile it shares with.
+        std::vector<SlotInfo> profile_slots(const GameInfo &game, const std::string &emulatorId)
+        {
+            for (const ProfileInfo &profile : game.profiles)
+            {
+                if (profile.emulator_id != emulatorId) { continue; }
+                if (profile.share_with.empty()) { return profile.slots; }
+                for (const ProfileInfo &target : game.profiles) { if (target.emulator_id == profile.share_with) { return target.slots; } }
+            }
+            return {};
+        }
+
+        std::string slot_word(const std::string &label)
+        {
+            std::string out;
+            for (const char raw : label)
+            {
+                const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(raw)));
+                if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { out += c; }
+                else if (!out.empty() && out.back() != '-') { out += '-'; }
+            }
+            while (!out.empty() && out.back() == '-') { out.pop_back(); }
+            return out.empty() ? "saves" : out;
+        }
+    } // namespace
+
+    // The node whose "slots" array holds the slots of the game's own save, or of an emulator's profile (the profile it shares with, if it shares).
+    Json *Library::slots_holder(Json &game, const std::string &emulatorId)
+    {
+        if (emulatorId.empty()) { return &game; }
+        Json *profile = nullptr;
+        for (Json &candidate : game.member("emulators").elements()) { if (candidate.get("emulatorId").str() == emulatorId) { profile = &candidate; } }
+        if (!profile) { return nullptr; }
+        const std::string target = profile->get("shareWith").str();
+        if (target.empty()) { return profile; }
+        for (Json &candidate : game.member("emulators").elements()) { if (candidate.get("emulatorId").str() == target) { return &candidate; } }
+        return nullptr;
+    }
+
+    std::vector<SlotInfo> Library::slots_of(const std::string &gameId, const std::string &emulatorId) const
+    {
+        GameInfo info;
+        if (!game(gameId, info)) { return {}; }
+        return emulatorId.empty() ? info.slots : profile_slots(info, emulatorId);
+    }
+
+    bool Library::edit_slot(const std::string &gameId, const std::string &emulatorId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
+                            const std::vector<std::string> &exclude, const std::string &now, std::string &error)
     {
         Json *node = game_node(gameId);
         if (!node || node->get("deleted").boolean()) { error = "the game is not in the library"; return false; }
-        for (Json &slot : node->member("slots").elements())
+        Json *holder = slots_holder(*node, emulatorId);
+        if (!holder) { error = "the game has no such emulator profile"; return false; }
+        for (Json &slot : holder->member("slots").elements())
         {
             if (slot.get("key").str() != key) { continue; }
             SlotInfo next{key, label.empty() ? key : label, include, exclude};
@@ -754,25 +805,68 @@ namespace gss::carryover
         return false;
     }
 
-    bool Library::remove_native_slot(const std::string &gameId, const std::string &key, const std::string &deviceId, const std::string &now, std::string &error)
+    bool Library::remove_slot(const std::string &gameId, const std::string &emulatorId, const std::string &key, const DeviceRef &device, const std::string &now, std::string &error)
     {
         Json *node = game_node(gameId);
         if (!node || node->get("deleted").boolean()) { error = "the game is not in the library"; return false; }
-        Json &slots = node->member("slots");
-        std::vector<Json> &list = slots.elements();
+        Json *holder = slots_holder(*node, emulatorId);
+        if (!holder) { error = "the game has no such emulator profile"; return false; }
+        std::vector<Json> &list = holder->member("slots").elements();
         size_t at = list.size();
         for (size_t i = 0; i < list.size(); ++i) { if (list[i].get("key").str() == key) { at = i; } }
         if (at == list.size()) { error = "the game has no save location called \"" + key + "\""; return false; }
         if (list.size() < 2) { error = "a game keeps at least one save location"; return false; }
         list.erase(list.begin() + static_cast<std::ptrdiff_t>(at));
-        Json &entry = node->member("devices").member(deviceId);
-        if (!deviceId.empty() && entry.is_object() && entry.get("paths").has(key))
+        Json &entry = node->member("devices").member(device.id);
+        if (!device.id.empty() && entry.is_object())
         {
-            entry.member("paths").remove(key);
-            entry.set("updatedAt", now);
+            Json &paths = emulatorId.empty() ? entry.member("paths") : entry.member("emulators").member(emulatorId).member("paths");
+            if (paths.has(key)) { paths.remove(key); entry.set("updatedAt", now); }
         }
         node->set("updatedAt", now);
         return true;
+    }
+
+    bool Library::add_slot(const std::string &gameId, const std::string &emulatorId, const std::string &label, const DeviceRef &device, const std::string &path,
+                           const std::string &now, std::string &key, std::string &error)
+    {
+        if (label.empty() || path.empty()) { error = "a save location needs a name and a folder"; return false; }
+        Json *node = game_node(gameId);
+        if (!node || node->get("deleted").boolean()) { error = "the game is not in the library"; return false; }
+        Json *holder = slots_holder(*node, emulatorId);
+        if (!holder) { error = "the game has no such emulator profile"; return false; }
+        const std::string base = slot_word(label);
+        std::string chosen = base;
+        for (int n = 2;; ++n)
+        {
+            bool taken = false;
+            for (const Json &existing : holder->get("slots").items()) { if (existing.get("key").str() == chosen) { taken = true; } }
+            if (!taken) { break; }
+            chosen = base + "-" + std::to_string(n);
+        }
+        holder->member("slots").elements().push_back(slots_json({SlotInfo{chosen, label, {}, {}}}).items()[0]);
+        node->set("updatedAt", now);
+        key = chosen;
+        return set_slot_path(gameId, device, emulatorId, chosen, path, now, error) || error.empty();
+    }
+
+    bool Library::set_slot_path(const std::string &gameId, const DeviceRef &device, const std::string &emulatorId, const std::string &key, const std::string &path,
+                                const std::string &now, std::string &error)
+    {
+        if (device.id.empty() || device.name.empty()) { error = "the device needs an id and a name"; return false; }
+        if (!emulatorId.empty() && !valid_emulator_id(emulatorId)) { error = "\"" + emulatorId + "\" is not a usable emulator id"; return false; }
+        if (!valid_slot_key(key)) { error = "\"" + key + "\" is not a usable save slot name"; return false; }
+        Json *node = game_node(gameId);
+        if (!node) { error = "the game is not in the library"; return false; }
+        Json &entry = node->member("devices").member(device.id);
+        bool changed = false;
+        if (!entry.is_object()) { entry = Json::object(); entry.set("launchMode", "direct").set("paths", Json::object()); changed = true; }
+        if (entry.get("deviceName").str() != device.name) { entry.set("deviceName", device.name); changed = true; }
+        Json &target = emulatorId.empty() ? entry.member("paths") : entry.member("emulators").member(emulatorId).member("paths");
+        if (path.empty()) { if (target.has(key)) { target.remove(key); changed = true; } }
+        else if (target.get(key).str() != path || !target.has(key)) { target.set(key, path); changed = true; }
+        if (changed) { entry.set("updatedAt", now); }
+        return changed;
     }
 
     bool Library::ensure_emulator(const std::string &emulatorId, const EmulatorSpec &spec, const DeviceRef &device, const std::string &now, std::string &error)
@@ -944,6 +1038,29 @@ namespace gss::carryover
         return changed || emulatorChanged;
     }
 
+    namespace
+    {
+        // Which of a game's several slots this device syncs when nothing says: the one it already has a folder for, else the first.
+        SlotInfo primary_slot(const std::vector<SlotInfo> &slots, const std::map<std::string, std::string> &paths)
+        {
+            for (const SlotInfo &slot : slots) { const auto found = paths.find(slot.key); if (found != paths.end() && !found->second.empty()) { return slot; } }
+            return slots.front();
+        }
+
+        // The slots the registration did not pick, with this device's folder for each that has one.
+        void fill_others(const Library &library, Registration &result, const DeviceRef &device, const std::string &emulatorId)
+        {
+            const std::map<std::string, std::string> paths = library.device_paths(result.game_id, device.id, emulatorId);
+            for (const SlotInfo &slot : library.slots_of(result.game_id, emulatorId))
+            {
+                if (slot.key == result.slot.key) { continue; }
+                result.others.push_back(slot);
+                const auto found = paths.find(slot.key);
+                if (found != paths.end() && !found->second.empty()) { result.other_paths[slot.key] = found->second; }
+            }
+        }
+    } // namespace
+
     bool register_native_game(Library &library, const DeviceRef &device, const std::string &gameName, const std::string &storeAppId,
                               const std::string &savePath, const std::string &slotKey, const std::string &now, Registration &out, std::string &error,
                               const std::vector<std::string> &slotInclude, const std::vector<std::string> &slotExclude, const std::string &gameId)
@@ -963,13 +1080,7 @@ namespace gss::carryover
             }
             else if (game.slots.size() == 1) { result.slot = game.slots[0]; }
             else if (game.slots.empty()) { result.slot = SlotInfo{"saves", "Saves", slotInclude, slotExclude}; }
-            else
-            {
-                std::string names;
-                for (const SlotInfo &slot : game.slots) { names += (names.empty() ? "" : ", ") + slot.key; }
-                error = game.name + " has several save slots (" + names + "); say which one this device syncs";
-                return false;
-            }
+            else { result.slot = primary_slot(game.slots, library.device_paths(game.id, device.id, "")); }   // several: the one this device already has a folder for, else the first
         }
         else
         {
@@ -980,26 +1091,13 @@ namespace gss::carryover
         }
         if (!library.register_device(device, now, error) && !error.empty()) { return false; }
         if (!library.ensure_native_slot(result.game_id, result.slot, now, error) && !error.empty()) { return false; }
-        if (!library.set_device_paths(result.game_id, device, "", {{result.slot.key, savePath}}, now, error) && !error.empty()) { return false; }
+        if (!library.set_slot_path(result.game_id, device, "", result.slot.key, savePath, now, error) && !error.empty()) { return false; }
+        fill_others(library, result, device, "");
         result.cloud_key = result.game_id;
         out = std::move(result);
         return true;
     }
 
-    namespace
-    {
-        // The slots a profile has, whether its own or those of the profile it shares with.
-        std::vector<SlotInfo> profile_slots(const GameInfo &game, const std::string &emulatorId)
-        {
-            for (const ProfileInfo &profile : game.profiles)
-            {
-                if (profile.emulator_id != emulatorId) { continue; }
-                if (profile.share_with.empty()) { return profile.slots; }
-                for (const ProfileInfo &target : game.profiles) { if (target.emulator_id == profile.share_with) { return target.slots; } }
-            }
-            return {};
-        }
-    } // namespace
 
     bool register_game(Library &library, const DeviceRef &device, const GameSpec &spec, bool move, const std::string &now, Registration &out, std::string &error)
     {
@@ -1044,19 +1142,14 @@ namespace gss::carryover
         if (!spec.slot_key.empty()) { result.slot = SlotInfo{spec.slot_key, "Saves", spec.slot_include, spec.slot_exclude}; for (const SlotInfo &s : existing) { if (s.key == spec.slot_key) { result.slot = s; } } }
         else if (existing.size() == 1) { result.slot = existing[0]; }
         else if (existing.empty()) { result.slot = SlotInfo{"saves", "Saves", spec.slot_include, spec.slot_exclude}; }
-        else
-        {
-            std::string names;
-            for (const SlotInfo &s : existing) { names += (names.empty() ? "" : ", ") + s.key; }
-            error = game.name + " has several save slots for " + spec.emulator.name + " (" + names + "); say which one this device syncs";
-            return false;
-        }
+        else { result.slot = primary_slot(existing, library.device_paths(result.game_id, device.id, result.emulator_id)); }
 
         if (!library.register_device(device, now, error) && !error.empty()) { return false; }
         // An emulator that is already in the library (someone's Eden) is theirs: this device's save joins its folder, it does not claim to have it installed.
         if (!emulatorExists && !library.ensure_emulator(result.emulator_id, spec.emulator, device, now, error) && !error.empty()) { return false; }
         if (!library.ensure_profile(result.game_id, result.emulator_id, result.slot, now, error) && !error.empty()) { return false; }
-        if (!library.set_device_paths(result.game_id, device, result.emulator_id, {{result.slot.key, spec.save_path}}, now, error) && !error.empty()) { return false; }
+        if (!library.set_slot_path(result.game_id, device, result.emulator_id, result.slot.key, spec.save_path, now, error) && !error.empty()) { return false; }
+        fill_others(library, result, device, result.emulator_id);
         if (move && !library.clear_device_paths(result.game_id, device, "", now, error) && !error.empty()) { return false; }   // out of the PC group
         result.cloud_key = library.cloud_key(result.game_id, result.emulator_id);
         out = std::move(result);

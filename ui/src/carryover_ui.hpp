@@ -89,15 +89,25 @@ namespace gssui
         std::string key, label;
         std::vector<std::string> include, exclude;
         std::string here;                                   // this device's folder for it, "" if it has none
+        bool main{};                                        // the one this device's save folder for the game (the recipe's location) is kept in
         std::vector<gss::carryover::Elsewhere> elsewhere;   // the other devices' folders
     };
-    /// A game's save locations from the shared library. Talks to the cloud: call from a worker.
-    bool carryover_read_save_locations(Model &model, const std::string &libraryId, std::vector<SaveLocation> &out, std::string &error);
+    /// The slot this device syncs as the game's main one, and the emulator profile the game is kept in ("" = the game's own save). From the stored binding.
+    std::string carryover_bound_slot(Model &model, const std::string &gameId);
+    std::string carryover_emulator_id(Model &model, const std::string &gameId);
+    /// Makes the game's binding be read from the shared library again the next time it is looked at (after its locations changed).
+    void carryover_refresh_binding(Model &model, const std::string &gameId);
+    /// A game's save locations from the shared library. Talks to the cloud: call from a worker. `gameId` is the recipe id, `libraryId` the library's.
+    bool carryover_read_save_locations(Model &model, const std::string &gameId, const std::string &libraryId, std::vector<SaveLocation> &out, std::string &error);
     /// Changes a save location's label and filters on every device. Which files are synced follows from the next sync on.
-    bool carryover_edit_save_location(Model &model, const std::string &libraryId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
-                                      const std::vector<std::string> &exclude, std::string &error);
+    bool carryover_edit_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, const std::string &label,
+                                      const std::vector<std::string> &include, const std::vector<std::string> &exclude, std::string &error);
     /// Removes a save location (the game keeps at least one) and this device's folder for it. Its cloud saves stay and show as a leftover if nothing uses them.
-    bool carryover_remove_save_location(Model &model, const std::string &libraryId, const std::string &key, std::string &error);
+    bool carryover_remove_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, std::string &error);
+    /// Adds a save location with this device's folder for it; the game then syncs both.
+    bool carryover_add_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &label, const std::string &path, std::string &error);
+    /// This device's folder for one of the game's other save locations ("" takes it away: the location is then not synced here).
+    bool carryover_set_save_location_folder(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, const std::string &path, std::string &error);
 
     /// Carryover's Devices page, writing: removes another device's settings from the shared library on every device (its cloud saves and backups stay), or takes over
     /// the settings of an earlier install of this device. Both make the catalog version 3 (older Carryover clients then refuse to rewrite it). They talk to the cloud: call

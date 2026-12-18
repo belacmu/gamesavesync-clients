@@ -21,11 +21,17 @@ namespace gss
                 bool remove(const std::string &) override { return false; }
         };
 
+        // Lets go of every folder of the game when it is done with (a console save's cache), the main one and the other locations'.
         struct Release
         {
             FileAccess *files;
-            std::string root;
-            ~Release() { if (files) { files->release(root); } }
+            std::vector<std::string> roots;
+            Release(FileAccess *f, const GameTarget &target) : files(f)
+            {
+                roots.push_back(target.root);
+                if (target.carryover) { for (const CarryoverBinding::Extra &extra : target.carryover->more) { roots.push_back(extra.root); } }
+            }
+            ~Release() { if (files) { for (const std::string &root : roots) { files->release(root); } } }
         };
 
         bool is_pc(const std::string &platform) { return platform == "mac" || platform == "windows" || platform == "linux"; }
@@ -55,7 +61,21 @@ namespace gss
             return slot;
         }
 
-        std::string rel_of(const carryover::Slot &slot, const std::string &key) { return key.substr(slot.key.size() + 1); }
+        /// Every save location of the game that this device syncs: the main one first, then the others.
+        std::vector<carryover::Slot> slots_of(const GameTarget &target)
+        {
+            std::vector<carryover::Slot> slots{slot_of(target)};
+            for (const CarryoverBinding::Extra &extra : target.carryover->more)
+            {
+                carryover::Slot slot;
+                slot.key = extra.slot; slot.root = extra.root; slot.include = extra.include; slot.exclude = extra.exclude;
+                slots.push_back(slot);
+            }
+            return slots;
+        }
+
+        // A file as the screens name it: relative to the folder when the game has one location, "location/file" when it has several (two folders can hold the same name).
+        std::string rel_of(const std::vector<carryover::Slot> &slots, const std::string &key) { return slots.size() == 1 ? key.substr(slots[0].key.size() + 1) : key; }
     } // namespace
 
     carryover::Syncer &Sync::carryover_syncer()
@@ -73,19 +93,19 @@ namespace gss
 
     bool Sync::plan_carryover(const GameTarget &target, Plan &out, std::string &error)
     {
-        const Release releaseWhenDone{m_adapters.files, target.root};
+        const Release releaseWhenDone{m_adapters.files, target};
         const std::string &key = target.carryover->key;
         m_carryoverKeys[target.recipe->id] = key;
-        const carryover::Slot slot = slot_of(target);
+        const std::vector<carryover::Slot> slots = slots_of(target);
         carryover::Plan cp;
-        if (!carryover_syncer().plan(key, {slot}, cp, error)) { return false; }
+        if (!carryover_syncer().plan(key, slots, cp, error)) { return false; }
 
         Plan plan;
         plan.carryover = std::make_shared<carryover::Plan>(cp);
         plan.summary   = cp.summary;
         for (const auto &[file, info] : cp.local.files)
         {
-            plan.local.files[rel_of(slot, file)] = info.sha256;
+            plan.local.files[rel_of(slots, file)] = info.sha256;
             plan.local.total_bytes += info.size;
             plan.local.newest_mtime = std::max<int64_t>(plan.local.newest_mtime, static_cast<int64_t>(carryover::parse_time(info.mtime)));
         }
@@ -95,7 +115,7 @@ namespace gss
         if (cp.has_remote)
         {
             Snapshot remote;
-            for (const auto &[file, info] : cp.remote.files) { remote.files[rel_of(slot, file)] = info.sha256; }
+            for (const auto &[file, info] : cp.remote.files) { remote.files[rel_of(slots, file)] = info.sha256; }
             plan.latest.version = cp.remote.revision;
             plan.latest.device  = cp.remote.device_name.empty() ? cp.remote.device : cp.remote.device_name;
             plan.latest.tree    = remote.fingerprint();
@@ -113,7 +133,8 @@ namespace gss
         if (!plan.local.files.empty())
         {
             std::vector<std::string> paths;
-            for (const auto &[path, hash] : plan.local.files) { paths.push_back(path); }
+            const std::string own = slots.size() == 1 ? std::string() : slots[0].key + "/";   // the recipe's summary reads the main folder
+            for (const auto &[path, hash] : plan.local.files) { if (own.empty()) { paths.push_back(path); } else if (path.compare(0, own.size(), own) == 0) { paths.push_back(path.substr(own.size())); } }
             plan.local_summary = summarize_files(target.recipe->summary, *m_adapters.files, target.root, paths);
         }
         out = std::move(plan);
@@ -143,29 +164,29 @@ namespace gss
 
     bool Sync::probe_carryover(const GameTarget &target, Probe &out, std::string &error)
     {
-        const Release releaseWhenDone{m_adapters.files, target.root};
+        const Release releaseWhenDone{m_adapters.files, target};
         m_carryoverKeys[target.recipe->id] = target.carryover->key;
         carryover::Probe probe;
-        if (!carryover_syncer().probe(target.carryover->key, {slot_of(target)}, probe, error)) { return false; }
+        if (!carryover_syncer().probe(target.carryover->key, slots_of(target), probe, error)) { return false; }
         out = Probe{probe.first, probe.local_changed, probe.cloud_changed};
         return true;
     }
 
     bool Sync::local_changed_carryover(const GameTarget &target, bool &changed, std::string &signature, std::string &error)
     {
-        const Release releaseWhenDone{m_adapters.files, target.root};
+        const Release releaseWhenDone{m_adapters.files, target};
         m_carryoverKeys[target.recipe->id] = target.carryover->key;
-        return carryover_syncer().local_changed(target.carryover->key, {slot_of(target)}, changed, signature, error);
+        return carryover_syncer().local_changed(target.carryover->key, slots_of(target), changed, signature, error);
     }
 
     Outcome Sync::execute_carryover(const GameTarget &target, const Plan &plan, Resolution resolution)
     {
-        const Release releaseWhenDone{m_adapters.files, target.root};
+        const Release releaseWhenDone{m_adapters.files, target};
         if (!plan.carryover) { return Outcome{false, false, false, "this plan was not made for a Carryover game", {}}; }
         carryover::Resolution how = carryover::Resolution::Auto;
         if (resolution == Resolution::LocalActive) { how = carryover::Resolution::KeepLocal; }
         else if (resolution == Resolution::CloudActive) { how = carryover::Resolution::KeepCloud; }
-        const carryover::Outcome outcome = carryover_syncer().apply(target.carryover->key, {slot_of(target)}, *plan.carryover, how);
+        const carryover::Outcome outcome = carryover_syncer().apply(target.carryover->key, slots_of(target), *plan.carryover, how);
         return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
     }
 
@@ -194,9 +215,9 @@ namespace gss
     Outcome Sync::back_up_now(const GameTarget &target)
     {
         if (!target.carryover) { return Outcome{false, false, false, "Backing up on request needs Carryover's layout."}; }
-        const Release releaseWhenDone{m_adapters.files, target.root};
+        const Release releaseWhenDone{m_adapters.files, target};
         m_carryoverKeys[target.recipe->id] = target.carryover->key;
-        const carryover::Outcome outcome = carryover_syncer().back_up_now(target.carryover->key, {slot_of(target)});
+        const carryover::Outcome outcome = carryover_syncer().back_up_now(target.carryover->key, slots_of(target));
         return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
     }
 
@@ -214,9 +235,9 @@ namespace gss
 
     Outcome Sync::restore_carryover(const GameTarget &target, const std::string &version)
     {
-        const Release releaseWhenDone{m_adapters.files, target.root};
+        const Release releaseWhenDone{m_adapters.files, target};
         m_carryoverKeys[target.recipe->id] = target.carryover->key;
-        const carryover::Outcome outcome = carryover_syncer().restore_backup(target.carryover->key, {slot_of(target)}, version);
+        const carryover::Outcome outcome = carryover_syncer().restore_backup(target.carryover->key, slots_of(target), version);
         return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
     }
 } // namespace gss
