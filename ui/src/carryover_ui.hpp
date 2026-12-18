@@ -83,6 +83,14 @@ namespace gssui
     /// What is in the trash, newest first. Games that have been there longer than 30 days lose their settings first, as Carryover does when its Trash page opens.
     bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error);
 
+    /// Carryover's Devices page, writing: removes another device's settings from the shared library on every device (its cloud saves and backups stay), or takes over
+    /// the settings of an earlier install of this device. Both make the catalog version 3 (older Carryover clients then refuse to rewrite it). They talk to the cloud: call
+    /// them from a worker. Taking over is refused for a device of another platform and while a game is being played here.
+    bool carryover_forget_device(Model &model, const std::string &deviceId, std::string &error);
+    bool carryover_take_over_device(Model &model, const std::string &deviceId, std::string &error);
+    /// Whether a device that registered `platform` can be this one ("" = unknown): its save folders are where this device's are only on the same platform.
+    bool carryover_can_take_over(const Model &model, const std::string &platform);
+
     /// Makes `job.binding` right for a game: none when Carryover's layout is off, the stored one when it is still good, else the game is registered in the
     /// cloud's library.json (needs `cloud`). False, with the reason, when it cannot be told yet (offline, no emulator named): the game is then not synced
     /// at all, never synced in our own layout by mistake. Safe to call from a worker thread.

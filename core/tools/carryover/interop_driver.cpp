@@ -147,6 +147,20 @@ int main(int argc, char **argv)
         std::printf("OK=%d CHANGED=%d MSG=%s\n", ok ? 1 : 0, changed ? 1 : 0, error.c_str());
         return 0;
     }
+    // forget-device <id>: removes another device's settings from the library (version 3). take-over <id>: this device takes over the settings of <id>, which is forgotten.
+    if (command == "forget-device" || command == "take-over")
+    {
+        if (argc < 9) { return 2; }
+        const std::string now = carryover::format_time(clock.now());
+        std::string error;
+        const bool ok = carryover::update_library(cloud, [&](carryover::Library &library, std::string &e)
+        {
+            if (command == "forget-device") { return library.forget_device(argv[8], now, e); }
+            return library.move_device(argv[8], deviceId, now, e);
+        }, error);
+        std::printf("OK=%d MSG=%s\n", ok ? 1 : 0, error.c_str());
+        return 0;
+    }
     // leftovers: the cloud folders no game in library.json uses. save-keys <game id>: every folder that game's saves are in. Both as KEYS=a,b,c.
     if (command == "leftovers" || command == "save-keys")
     {

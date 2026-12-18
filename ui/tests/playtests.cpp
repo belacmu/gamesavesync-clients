@@ -1557,6 +1557,92 @@ int main()
         while (d.app->screen_depth() > 1) { d.press(Key::Back); }
     }
 
+    // ---- Carryover's Devices page: forget a device, and "This is me" takes over an earlier install's settings ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device d(cloud, clock, "Handheld", "dev-a", false);
+        d.settle();
+        for (int i = 0; i < 40 && cloud_key(cloud).empty(); ++i) { clock.time += 10; d.wait(20); }   // the first sync registers the game in the shared library
+        auto library = [&]() { std::string text; cloud.read("/cloud", "library.json", text); gss::Json lib; gss::Json::parse(text, lib); return lib; };
+        {
+            // other devices appear in the catalog: a PC, an earlier install of this handheld, and another Linux device
+            gss::Json lib = library();
+            gss::Json games = gss::Json::array();
+            gss::Json stardew = lib.get("games").items()[0];
+            auto entry = [](const char *name, const char *path, const char *at) { gss::Json e = gss::Json::object(), p = gss::Json::object(); p.set("saves", path); e.set("deviceName", name).set("paths", p).set("launchMode", "direct").set("updatedAt", at); return e; };
+            stardew.member("devices").set("pc-1", entry("Desktop", "/pc", "2023-11-10T10:00:00.000Z"));
+            stardew.member("devices").set("old-hh", entry("Handheld", "/old", "2023-11-01T10:00:00.000Z"));
+            games.push(stardew);
+            gss::Json celeste = gss::Json::object(), slots = gss::Json::array(), slot = gss::Json::object(), devices = gss::Json::object();
+            slot.set("key", "saves").set("label", "Saves");
+            slots.push(slot);
+            devices.set("old-hh", entry("Handheld", "/celeste", "2023-11-05T10:00:00.000Z"));
+            celeste.set("id", "celeste-1").set("name", "Celeste").set("slots", slots).set("devices", devices).set("createdAt", "2023-10-01T10:00:00.000Z").set("updatedAt", "2023-11-05T10:00:00.000Z");
+            games.push(celeste);
+            lib.set("games", games);
+            auto record = [](const char *name, const char *platform, const char *at) { gss::Json r = gss::Json::object(); r.set("name", name).set("platform", platform).set("updatedAt", at); return r; };
+            gss::Json records = lib.get("devices");
+            records.set("pc-1", record("Desktop", "windows", "2023-11-10T10:00:00.000Z"));
+            records.set("old-hh", record("Handheld", "linux", "2023-11-05T10:00:00.000Z"));
+            records.set("deck-1", record("Steam Deck", "linux", "2023-10-01T10:00:00.000Z"));
+            lib.set("devices", records);
+            cloud.put("/cloud", "library.json", lib.dump(true));
+        }
+        auto game_devices = [&](const std::string &id) -> gss::Json { const gss::Json lib = library(); for (const gss::Json &g : lib.get("games").items()) { if (g.get("id").str() == id || g.get("name").str() == id) { return g.get("devices"); } } return gss::Json::object(); };
+        auto stardew_devices = [&]() { const gss::Json lib = library(); return lib.get("games").items()[0].get("devices"); };
+        int tab = 0;
+        auto open_devices = [&]()
+        {
+            while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+            for (int i = 0; i < (2 - tab + 3) % 3; ++i) { d.press(Key::PageDown); }
+            tab = 2;
+            d.pump([&]() { return false; }, 300);
+            for (int i = 0; i < 12; ++i) { d.press(Key::Up); }
+            d.press(Key::Down); d.press(Key::Down);                  // Recent activity, Device name, Devices
+            d.press(Key::Accept);
+            d.pump([&]() { return d.app->screen_title() == "Devices"; }, 2000);
+            d.pump([&]() { return false; }, 1500);
+        };
+        open_devices();
+        check(d.app->screen_title() == "Devices", "(setup) the Devices page is open");
+        // the first other device is the PC (the newest change). It runs on another system: only Forget is offered
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_depth() == 3, "a device can be chosen");
+        d.press(Key::Accept);                                        // Forget...
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_title() == "Forget device", "forgetting asks first");
+        d.press(Key::Accept);                                        // Cancel
+        d.pump([&]() { return false; }, 300);
+        check(stardew_devices().has("pc-1") && library().get("version").num(2) == 2.0, "Cancel changes nothing");
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Right); d.press(Key::Accept);                   // Forget
+        d.pump([&]() { return !stardew_devices().has("pc-1"); }, 6000);
+        check(!stardew_devices().has("pc-1") && stardew_devices().has("old-hh"), "Forget takes the device's settings out of the library, and only its");
+        check(!library().get("devices").get("pc-1").get("forgottenAt").str().empty() && library().get("version").num(2) == 3.0, "its record is marked forgotten and the catalog is version 3");
+        d.pump([&]() { return d.app->screen_title() == "Done"; }, 3000);
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 1500);
+        // the earlier install of this handheld is the first now: "This is me" is offered first
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Accept);                                        // This is me...
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_title().rfind("Use the settings of", 0) == 0, "taking over asks first");
+        d.press(Key::Right); d.press(Key::Accept);
+        d.pump([&]() { return game_devices("Celeste").has("dev-a"); }, 6000);
+        check(game_devices("Celeste").has("dev-a") && game_devices("Celeste").get("dev-a").get("paths").get("saves").str() == "/celeste" && !game_devices("Celeste").has("old-hh"), "This is me moves the earlier install's settings to this device");
+        check(stardew_devices().has("dev-a") && stardew_devices().get("dev-a").get("paths").get("saves").str() == "/saves" && !stardew_devices().has("old-hh"), "where this device had its own, the newer ones stay");
+        check(!library().get("devices").get("old-hh").get("forgottenAt").str().empty(), "and the earlier install is forgotten");
+        d.pump([&]() { return d.app->screen_title() == "Done"; }, 3000);
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 1500);
+        while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+    }
+
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----
     {
         auto layout = [&](const std::string &configText, bool &written, std::string &deviceId) {

@@ -117,6 +117,7 @@ namespace gss::carryover
             if (doc.has("devices") && !doc.get("devices").is_object()) { error = "library.json has no list of devices"; return false; }
             if (!doc.has("games")) { doc.set("games", Json::array()); }
             library.m_doc = std::move(doc);
+            if (!library.m_read_only) { library.prune_forgotten(); }   // what an older client left of a forgotten device's settings (Carryover drops it on every merge)
         }
         out = std::move(library);
         return true;
@@ -412,6 +413,84 @@ namespace gss::carryover
             if (nowSeconds - deleted_time(node) > TRASH_SECONDS) { node = tombstone_of(node, now); changed = true; }
         }
         return changed;
+    }
+
+    // ---- devices -----------------------------------------------------------------------------------------------------------------------
+
+    bool Library::has_device(const std::string &id) const
+    {
+        const Json &record = m_doc.get("devices").get(id);
+        if (record.is_object() && !forgotten(record)) { return true; }
+        for (const Json &game : m_doc.get("games").items()) { if (game.get("devices").has(id)) { return true; } }
+        for (const Json &emulator : m_doc.get("emulators").items()) { if (emulator.get("devices").has(id)) { return true; } }
+        return false;
+    }
+
+    std::string Library::device_platform(const std::string &id) const { return m_doc.get("devices").get(id).get("platform").str(); }
+
+    void Library::mark_forgotten(const std::string &id, const std::string &now)
+    {
+        Json &devices = m_doc.member("devices");
+        Json record = devices.get(id).is_object() ? devices.get(id) : Json::object();
+        if (!devices.get(id).is_object()) { record.set("name", "").set("updatedAt", "0001-01-01T00:00:00Z"); }   // as Carryover writes a record that was never registered
+        if (parse_time(now) > parse_time(record.get("forgottenAt").str())) { record.set("forgottenAt", now); }
+        devices.member(id) = record;
+        if (m_doc.get("version").num(2) < 3) { m_doc.set("version", 3); }   // an older client must not drop the record and bring the settings back
+    }
+
+    bool Library::prune_forgotten()
+    {
+        std::map<std::string, double> gone;
+        for (const auto &[id, record] : m_doc.get("devices").members())
+        {
+            const double at = parse_time(record.get("forgottenAt").str());
+            if (at > 0) { gone[id] = at; }
+        }
+        if (gone.empty()) { return false; }
+        bool changed = false;
+        auto prune = [&](Json &node)
+        {
+            std::vector<std::string> drop;
+            for (const auto &[id, entry] : node.get("devices").members())
+            {
+                const auto it = gone.find(id);
+                if (it != gone.end() && !(parse_time(entry.get("updatedAt").str()) > it->second)) { drop.push_back(id); }
+            }
+            for (const std::string &id : drop) { node.member("devices").remove(id); changed = true; }
+        };
+        for (Json &game : m_doc.member("games").elements()) { prune(game); }
+        for (Json &emulator : m_doc.member("emulators").elements()) { prune(emulator); }
+        return changed;
+    }
+
+    bool Library::forget_device(const std::string &id, const std::string &now, std::string &error)
+    {
+        if (id.empty()) { error = "the library does not know that device"; return false; }
+        mark_forgotten(id, now);
+        prune_forgotten();
+        return true;
+    }
+
+    bool Library::move_device(const std::string &from, const std::string &to, const std::string &now, std::string &error)
+    {
+        if (from.empty() || to.empty() || from == to) { error = "the library does not know that device"; return false; }
+        auto move = [&](Json &node)
+        {
+            if (!node.get("devices").has(from)) { return; }
+            Json entry = node.get("devices").get(from);
+            const Json &current = node.get("devices").get(to);
+            if (!current.is_object() || !(parse_time(current.get("updatedAt").str()) > parse_time(entry.get("updatedAt").str())))
+            {
+                entry.set("updatedAt", now);
+                node.member("devices").member(to) = entry;
+            }
+            node.member("devices").remove(from);
+        };
+        for (Json &game : m_doc.member("games").elements()) { move(game); }
+        for (Json &emulator : m_doc.member("emulators").elements()) { move(emulator); }
+        mark_forgotten(from, now);
+        prune_forgotten();
+        return true;
     }
 
     // ---- cloud saves of games that are gone --------------------------------------------------------------------------------------------

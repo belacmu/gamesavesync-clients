@@ -596,6 +596,30 @@ namespace gssui
         return gss::carryover::purge_saves(*cloud, {key}, error);
     }
 
+    bool carryover_can_take_over(const Model &model, const std::string &platform) { return platform.empty() || platform == os_of(model); }
+
+    bool carryover_forget_device(Model &model, const std::string &deviceId, std::string &error)
+    {
+        if (deviceId.empty() || deviceId == model.device_id()) { error = "That is this device."; return false; }
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)
+                            {
+                                if (!library.has_device(deviceId)) { e = "The library has no settings of that device."; return false; }
+                                return library.forget_device(deviceId, now, e);
+                            }, error);
+    }
+
+    bool carryover_take_over_device(Model &model, const std::string &deviceId, std::string &error)
+    {
+        if (deviceId.empty() || deviceId == model.device_id()) { error = "That is this device."; return false; }
+        if (!play_marker_games(model).empty()) { error = "A game is being played, or its save is still being uploaded. Try again when it is done."; return false; }
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)
+                            {
+                                if (!library.has_device(deviceId)) { e = "The library has no settings of that device."; return false; }
+                                if (!carryover_can_take_over(model, library.device_platform(deviceId))) { e = "That device runs on another system, so its save folders are not where this device keeps them."; return false; }
+                                return library.move_device(deviceId, model.device_id(), now, e);
+                            }, error);
+    }
+
     bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error)
     {
         return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)

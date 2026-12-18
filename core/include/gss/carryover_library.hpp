@@ -199,6 +199,19 @@ namespace gss::carryover
             /// Removes the settings of the games that have been in the trash longer than TRASH_SECONDS. True if there was any.
             bool expire_trash(const std::string &now, std::string &error);
 
+            // ---- devices ----
+            /// True when the library knows the device: it has settings in a game or an emulator, or a record that is not forgotten.
+            bool has_device(const std::string &id) const;
+            /// The platform a device registered ("linux", "windows", "darwin", "android"), "" when it has no record or none was written.
+            std::string device_platform(const std::string &id) const;
+            /// Removes a device's settings from every game and emulator, on every device: its record is marked forgotten at `now`, and the settings it had then are dropped
+            /// (and from any copy another client merges). Settings it writes later are kept, so a device forgotten by mistake comes back when it syncs. The catalog
+            /// becomes version 3, which older Carryover clients refuse to rewrite. Cloud saves and backups are not touched.
+            bool forget_device(const std::string &id, const std::string &now, std::string &error);
+            /// Gives `to` the settings of `from` (an earlier install of this device): where only `from` has settings they move; where both have, the newer is kept (from's on a
+            /// tie). The moved settings are stamped `now`. `from` is then forgotten (see forget_device).
+            bool move_device(const std::string &from, const std::string &to, const std::string &now, std::string &error);
+
             // ---- cloud saves of games that are gone ----
             /// True when no game in the library uses the cloud folder `key`. The folders of a game in the trash are not leftovers: restoring the game needs them.
             bool is_leftover(const std::string &key) const;
@@ -211,6 +224,9 @@ namespace gss::carryover
             bool restore_leftover(const std::string &key, const std::vector<SlotInfo> &slots, const DeviceRef &device, const std::string &now, std::string &gameId, std::string &error);
 
         private:
+            /// Drops the settings of forgotten devices that are not newer than when the device was forgotten. True if there was any.
+            bool prune_forgotten();
+            void mark_forgotten(const std::string &id, const std::string &now);
             Json *game_node(const std::string &id);
             const Json *game_node(const std::string &id) const;
             Json m_doc;

@@ -815,3 +815,69 @@ void test_carryover_leftovers()
     CHECK(disk.data.count("/cloud/games/" + std::string(LIVE) + "/manifest.json") == 1);
     CHECK(purge_saves(cloud, {std::string(EMU_GAME) + ".gone"}, error));   // already gone: still fine
 }
+
+// Forgetting a device and taking over an earlier install's settings (Carryover's Devices page).
+void test_carryover_devices_edit()
+{
+    const std::string THEN = "2026-12-01T10:00:00.000Z", NOW = "2026-12-18T10:00:00.000Z", LATER = "2026-12-19T10:00:00.000Z";
+    const std::string text = R"({"version":2,"games":[
+      {"id":"g1","name":"Stardew","slots":[{"key":"saves","label":"Saves"}],"devices":{
+         "old-hh":{"deviceName":"RG34XX SP","paths":{"saves":"/old"},"updatedAt":"2026-11-01T10:00:00Z"},
+         "new-hh":{"deviceName":"RG34XX SP","paths":{"saves":"/new"},"updatedAt":"2026-12-05T10:00:00Z"},
+         "pc-1":{"deviceName":"Desktop","paths":{"saves":"/pc"},"updatedAt":"2026-11-02T10:00:00Z"}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-02T10:00:00Z"},
+      {"id":"g2","name":"Celeste","slots":[{"key":"saves","label":"Saves"}],"devices":{
+         "old-hh":{"deviceName":"RG34XX SP","paths":{"saves":"/celeste"},"updatedAt":"2026-11-03T10:00:00Z"}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-03T10:00:00Z"}],
+     "emulators":[{"id":"eden","name":"Eden","devices":{"old-hh":{"exe":"/e","updatedAt":"2026-11-04T10:00:00Z"},"pc-1":{"exe":"/p","updatedAt":"2026-11-04T10:00:00Z"}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-04T10:00:00Z"}],
+     "devices":{"old-hh":{"name":"RG34XX SP","platform":"linux","updatedAt":"2026-11-03T10:00:00Z"},"pc-1":{"name":"Desktop","platform":"windows","updatedAt":"2026-11-02T10:00:00Z"},"new-hh":{"name":"RG34XX SP","platform":"linux","updatedAt":"2026-12-05T10:00:00Z"}}})";
+    Library library;
+    std::string error;
+    CHECK(Library::parse(text, library, error));
+    CHECK(library.has_device("old-hh") && library.has_device("pc-1") && !library.has_device("nobody"));
+    CHECK_EQ(library.device_platform("pc-1"), std::string("windows"));
+    CHECK(library.device_platform("nobody").empty());
+
+    // forget: the device's settings leave every game and emulator; the record stays marked; the catalog is version 3; the others are as they were
+    Library forgetting = library;
+    CHECK(forgetting.forget_device("pc-1", NOW, error));
+    Json doc = parse_json(forgetting.dump());
+    CHECK_EQ(static_cast<int>(doc.get("version").num()), 3);
+    CHECK(!doc.get("games").items()[0].get("devices").has("pc-1") && doc.get("games").items()[0].get("devices").has("old-hh"));
+    CHECK(!doc.get("emulators").items()[0].get("devices").has("pc-1") && doc.get("emulators").items()[0].get("devices").has("old-hh"));
+    CHECK_EQ(doc.get("devices").get("pc-1").get("forgottenAt").str(), NOW);
+    CHECK(!forgetting.has_device("pc-1"));
+    for (const DeviceSummary &d : forgetting.devices()) { CHECK(d.id != "pc-1"); }
+    // a forgotten device that registers again is in use again, and what it writes after is kept
+    CHECK(forgetting.register_device(DeviceRef{"pc-1", "Desktop", "windows"}, LATER, error) && forgetting.has_device("pc-1"));
+    // forgetting an id the library never heard of still records it (Carryover's rule: it may exist in another copy); an empty id is refused
+    CHECK(!forgetting.forget_device("", NOW, error) && !error.empty());
+    error.clear();
+    // the version is never lowered, and an older client's leftovers of a forgotten device are dropped when the catalog is read
+    Library reread;
+    CHECK(Library::parse(forgetting.dump(), reread, error) && parse_json(reread.dump()).get("version").num() == 3.0);
+    Library back;
+    CHECK(Library::parse(R"({"version":3,"games":[{"id":"g9","name":"X","slots":[{"key":"s","label":"s"}],"devices":{"gone":{"deviceName":"Gone","paths":{"s":"/x"},"updatedAt":"2026-12-01T10:00:00Z"},"fresh":{"deviceName":"Fresh","paths":{"s":"/y"},"updatedAt":"2026-12-02T10:00:00Z"}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-12-02T10:00:00Z"}],
+        "devices":{"gone":{"name":"Gone","updatedAt":"2026-12-01T10:00:00Z","forgottenAt":"2026-12-10T10:00:00Z"},"fresh":{"name":"Fresh","updatedAt":"2026-12-02T10:00:00Z","forgottenAt":"2026-12-01T10:00:00Z"}}})", back, error));
+    Json backDoc = parse_json(back.dump());
+    CHECK(!backDoc.get("games").items()[0].get("devices").has("gone") && backDoc.get("games").items()[0].get("devices").has("fresh"));   // newer than the forgetting: kept
+
+    // take over: where only the old install has settings they move; where both have, the newer is kept; the old install is forgotten
+    Library moving = library;
+    CHECK(moving.move_device("old-hh", "new-hh", NOW, error));
+    doc = parse_json(moving.dump());
+    const Json &g1 = doc.get("games").items()[0], &g2 = doc.get("games").items()[1];
+    CHECK_EQ(g1.get("devices").get("new-hh").get("paths").get("saves").str(), std::string("/new"));      // the new install's own were newer
+    CHECK(!g1.get("devices").has("old-hh"));
+    CHECK_EQ(g2.get("devices").get("new-hh").get("paths").get("saves").str(), std::string("/celeste"));  // moved
+    CHECK_EQ(g2.get("devices").get("new-hh").get("updatedAt").str(), NOW);                                  // and stamped now, so it wins over other copies
+    CHECK_EQ(doc.get("emulators").items()[0].get("devices").get("new-hh").get("exe").str(), std::string("/e"));
+    CHECK(doc.get("emulators").items()[0].get("devices").has("pc-1"));
+    CHECK_EQ(doc.get("devices").get("old-hh").get("forgottenAt").str(), NOW);
+    CHECK_EQ(static_cast<int>(doc.get("version").num()), 3);
+    CHECK(!moving.move_device("same", "same", NOW, error) && !error.empty());
+    error.clear();
+    // on a tie the old install's settings win
+    Library tie;
+    CHECK(Library::parse(R"({"version":2,"games":[{"id":"t","name":"T","slots":[{"key":"s","label":"s"}],"devices":{"a":{"deviceName":"A","paths":{"s":"/a"},"updatedAt":"2026-11-01T10:00:00Z"},"b":{"deviceName":"B","paths":{"s":"/b"},"updatedAt":"2026-11-01T10:00:00Z"}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-01T10:00:00Z"}]})", tie, error));
+    CHECK(tie.move_device("a", "b", NOW, error));
+    CHECK_EQ(parse_json(tie.dump()).get("games").items()[0].get("devices").get("b").get("paths").get("s").str(), std::string("/a"));
+}
