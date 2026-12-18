@@ -9,10 +9,10 @@ namespace gssui
         class Dialog : public Screen
         {
             public:
-                Dialog(std::string title, std::string body, std::vector<DialogButton> buttons, std::function<void(Ctx &, int)> choose, Tone tone)
+                Dialog(std::string title, std::string body, std::vector<DialogButton> buttons, std::function<void(Ctx &, int)> choose, Tone tone, int focus = -1)
                     : m_title(std::move(title)), m_body(std::move(body)), m_buttons(std::move(buttons)), m_choose(std::move(choose)), m_tone(tone)
                 {
-                    m_focus = static_cast<int>(m_buttons.size()) - 1;
+                    m_focus = focus >= 0 && focus < static_cast<int>(m_buttons.size()) ? focus : static_cast<int>(m_buttons.size()) - 1;
                     if (m_focus < 0) { m_focus = 0; }
                 }
                 std::string title(const Model &) const override { return m_title; }
@@ -209,9 +209,9 @@ namespace gssui
         };
     } // namespace
 
-    std::unique_ptr<Screen> make_dialog(const std::string &title, const std::string &body, std::vector<DialogButton> buttons, std::function<void(Ctx &, int)> choose, Tone tone)
+    std::unique_ptr<Screen> make_dialog(const std::string &title, const std::string &body, std::vector<DialogButton> buttons, std::function<void(Ctx &, int)> choose, Tone tone, int focus)
     {
-        return std::make_unique<Dialog>(title, body, std::move(buttons), std::move(choose), tone);
+        return std::make_unique<Dialog>(title, body, std::move(buttons), std::move(choose), tone, focus);
     }
 
     std::unique_ptr<Screen> make_message(const std::string &title, const std::string &body, Tone tone)

@@ -323,6 +323,97 @@ namespace gss::carryover
         return gameId + "." + emulatorId;
     }
 
+    namespace
+    {
+        // A tombstone that no longer holds the game's settings (Carryover's `gone`).
+        bool settings_gone(const Json &node)
+        {
+            return node.get("deleted").boolean(false) && node.get("devices").members().empty() && node.get("slots").items().empty() && node.get("emulators").items().empty()
+                   && node.get("cover").str().empty() && node.get("art").members().empty();
+        }
+
+        // When the game was deleted; tombstones from before deletedAt existed carry the time in updatedAt.
+        double deleted_time(const Json &node)
+        {
+            const double at = parse_time(node.get("deletedAt").str());
+            return at > 0 ? at : parse_time(node.get("updatedAt").str());
+        }
+
+        // What stays of a game deleted for good: Carryover's tombstoneGame.
+        Json tombstone_of(const Json &node, const std::string &now)
+        {
+            Json out = Json::object();
+            out.set("id", node.get("id").str()).set("name", node.get("name").str()).set("devices", Json::object()).set("deleted", true);
+            const bool wasDeleted = node.get("deleted").boolean(false);
+            const std::string at  = node.get("deletedAt").str().empty() ? node.get("updatedAt").str() : node.get("deletedAt").str();
+            out.set("deletedAt", wasDeleted ? at : now);   // a game that was in the trash keeps the time it was deleted
+            if (node.has("createdAt")) { out.set("createdAt", node.get("createdAt").str()); }
+            out.set("updatedAt", now);
+            return out;
+        }
+    } // namespace
+
+    std::vector<TrashedGame> Library::trash() const
+    {
+        std::vector<TrashedGame> out;
+        for (const Json &node : m_doc.get("games").items())
+        {
+            if (!node.get("deleted").boolean(false) || settings_gone(node)) { continue; }
+            TrashedGame game;
+            game.id         = node.get("id").str();
+            game.name       = node.get("name").str();
+            game.deleted_at = deleted_time(node);
+            game.expires_at = game.deleted_at + TRASH_SECONDS;
+            game.emulators  = static_cast<int>(node.get("emulators").items().size());
+            out.push_back(std::move(game));
+        }
+        std::stable_sort(out.begin(), out.end(), [](const TrashedGame &a, const TrashedGame &b) { return a.deleted_at > b.deleted_at; });
+        return out;
+    }
+
+    bool Library::delete_game(const std::string &gameId, const std::string &now, std::string &error)
+    {
+        Json *node = game_node(gameId);
+        if (!node) { error = "the game is not in the library"; return false; }
+        if (node->get("deleted").boolean(false)) { return false; }
+        node->set("deleted", true).set("deletedAt", now).set("updatedAt", now);
+        return true;
+    }
+
+    bool Library::restore_game(const std::string &gameId, const std::string &now, std::string &error)
+    {
+        Json *node = game_node(gameId);
+        if (!node) { error = "the game is not in the library"; return false; }
+        if (!node->get("deleted").boolean(false)) { return false; }
+        if (settings_gone(*node)) { error = "This game was deleted for good: its settings are gone, so it can't be restored."; return false; }
+        node->remove("deleted");
+        node->remove("deletedAt");
+        node->set("updatedAt", now);
+        return true;
+    }
+
+    bool Library::delete_game_forever(const std::string &gameId, const std::string &now, std::string &error)
+    {
+        Json *node = game_node(gameId);
+        if (!node) { error = "the game is not in the library"; return false; }
+        if (settings_gone(*node)) { return false; }
+        *node = tombstone_of(*node, now);
+        return true;
+    }
+
+    bool Library::expire_trash(const std::string &now, std::string &error)
+    {
+        (void)error;
+        const double nowSeconds = parse_time(now);
+        bool changed = false;
+        for (Json &node : m_doc.member("games").elements())
+        {
+            if (!node.get("deleted").boolean(false) || settings_gone(node)) { continue; }
+            if (nowSeconds - deleted_time(node) > TRASH_SECONDS) { node = tombstone_of(node, now); changed = true; }
+        }
+        return changed;
+    }
+
     bool Library::register_device(const DeviceRef &device, const std::string &now, std::string &error)
     {
         if (device.id.empty() || device.name.empty()) { error = "the device needs an id and a name"; return false; }
@@ -534,7 +625,7 @@ namespace gss::carryover
         Registration result;
         error.clear();
         GameInfo game;
-        if (!gameId.empty() && !(library.game(gameId, game) && !game.deleted)) { error = "That game is no longer in the shared library."; return false; }
+        if (!gameId.empty() && !(library.game(gameId, game) && !game.deleted)) { error = "That game is no longer in the shared library. If it was deleted, restore it from Settings > Trash, or stop syncing it here."; return false; }
         const bool existing = !gameId.empty() || library.find_game(storeAppId, gameName, game);
         if (existing)
         {
@@ -607,7 +698,7 @@ namespace gss::carryover
         GameInfo game;
         if (!spec.game_id.empty())
         {
-            if (!(library.game(spec.game_id, game) && !game.deleted)) { error = "That game is no longer in the shared library."; return false; }
+            if (!(library.game(spec.game_id, game) && !game.deleted)) { error = "That game is no longer in the shared library. If it was deleted, restore it from Settings > Trash, or stop syncing it here."; return false; }
             result.game_id = game.id;
         }
         else if (library.find_game(spec.store_app_id, spec.name, game)) { result.game_id = game.id; }

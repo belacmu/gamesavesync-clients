@@ -527,16 +527,41 @@ namespace gssui
                     const bool carry = carryover_enabled(ctx.model);
                     if (carry) { items.push_back("Where its saves go"); }
                     items.push_back("Stop syncing this game");
+                    const std::string libraryId = carry ? carryover_library_id(ctx.model, m_id) : std::string();
+                    if (!libraryId.empty()) { items.push_back("Delete from library..."); }
                     const std::string id = m_id, name = game.recipe.name;
-                    ctx.nav.push(make_choice_list(name, "More", items, -1, [this, id, name, carry](Ctx &c, int index)
+                    ctx.nav.push(make_choice_list(name, "More", items, -1, [this, id, name, carry, libraryId](Ctx &c, int index)
                     {
                         const GameEntry *g = c.model.find(id);
                         if (!g) { return; }
                         if (carry && index == 0) { open_group_choice(c, *g); return; }
+                        if (!libraryId.empty() && index == (carry ? 2 : 1)) { delete_from_library(c, id, name, libraryId); return; }
                         c.nav.push(make_dialog("Stop syncing " + name + "?", "Nothing is deleted: the saves on this device and on Drive stay exactly as they are. This game just stops being kept up to date until you add it again.",
                                                {{"Keep syncing", Tone::Neutral}, {"Stop syncing", Tone::Bad}},
                                                [id](Ctx &c2, int choice) { if (choice == 1) { c2.model.remove_game(id); c2.model.revision++; c2.nav.pop(); } }, Tone::Warn));
                     }));
+                }
+
+                // Carryover's Delete game: the game goes to the trash on every device (its settings are kept for 30 days) and leaves this device's list. The saves on this device,
+                // and the cloud saves and backups, are not touched.
+                void delete_from_library(Ctx &ctx, const std::string &id, const std::string &name, const std::string &libraryId)
+                {
+                    ctx.nav.push(make_dialog("Delete game", "Move " + name + " to the trash on all devices? You can restore it from the Trash page in Settings. Cloud saves and backups are kept.",
+                                             {{"Cancel", Tone::Neutral}, {"Move to trash", Tone::Bad}},
+                                             [id, name, libraryId](Ctx &c, int choice)
+                                             {
+                                                 if (choice != 1) { return; }
+                                                 c.nav.push(make_working("Delete game", "Moving " + name + " to the trash...",
+                                                     [libraryId](Model &m, std::string &error) { return carryover_trash_game(m, libraryId, error); },
+                                                     [id, name](Ctx &c2, bool ok, const std::string &problem)
+                                                     {
+                                                         if (!ok) { c2.nav.push(make_message("That did not work", problem, Tone::Bad)); return; }
+                                                         c2.model.remove_game(id);
+                                                         c2.model.revision++;
+                                                         c2.nav.pop();   // the game's own page
+                                                         c2.nav.push(make_message("Moved to the trash", name + " is in the trash on all devices. Restore it from Settings > Trash within 30 days.", Tone::Good));
+                                                     }));
+                                             }, Tone::Warn, 0));
                 }
 
                 // Which cloud folder this game's saves on this device go to. Moving only changes where this device looks; nothing on Drive is deleted.

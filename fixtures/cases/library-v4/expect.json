@@ -6,7 +6,7 @@
         "emulators": 0,
         "games": 1,
         "id": "deck-1",
-        "lastSeen": "2026-12-17T15:52:16Z",
+        "lastSeen": "2026-12-18T08:18:52Z",
         "name": "Steam Deck",
         "platform": "linux"
       },
@@ -14,7 +14,7 @@
         "emulators": 0,
         "games": 1,
         "id": "pc-1",
-        "lastSeen": "2026-12-17T15:52:16Z",
+        "lastSeen": "2026-12-18T08:18:52Z",
         "name": "Desktop",
         "platform": "linux"
       }
@@ -69,6 +69,7 @@
       }
     ],
     "readOnly": true,
+    "trash": [],
     "version": 4
   }
 }

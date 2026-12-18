@@ -10,6 +10,7 @@ Cloud folders written by Carryover's own engine and library store (v0.8.2, commi
 | `lock` | A lock held by another device since a fixed time. `lockChecks`: who is blocked at which time (honoured 12 hours; the device that took it is never blocked) |
 | `library-v2` | A catalog as written while no device was forgotten: two games, a slot filter, launch settings, arguments, environment variables, a Steam-wrap game |
 | `library-v3` | The same after a device was forgotten (version 3, `forgottenAt` in the device record) |
+| `library-trash` | Deleted games: one just deleted (settings kept), one deleted 40 days ago (still holds its settings until something expires it), one deleted for good (a bare tombstone). `trash` lists what can be restored; `trashAfterExpiry` what is left after Carryover's own `ExpireTrash` at `now` |
 | `library-v4` | **Made up**: Carryover has no version 4. Version number changed and an unknown field added. A client must list the games, never write the file and keep it byte for byte |
 
 ## `expect.json`

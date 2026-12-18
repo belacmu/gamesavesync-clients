@@ -28,11 +28,11 @@
             "SDL_VIDEODRIVER": "x11"
           },
           "launchMode": "direct",
-          "updatedAt": "2026-12-17T15:52:16.183983Z"
+          "updatedAt": "2026-12-18T08:18:51.863182Z"
         }
       },
-      "createdAt": "2026-12-17T15:52:16Z",
-      "updatedAt": "2026-12-17T15:52:16.183983Z"
+      "createdAt": "2026-12-18T08:18:51Z",
+      "updatedAt": "2026-12-18T08:18:51.863182Z"
     },
     {
       "id": "22222222-2222-4222-8222-222222222222",
@@ -55,23 +55,23 @@
             "Settings": "{home}/celeste/settings"
           },
           "launchMode": "steamwrap",
-          "updatedAt": "2026-12-17T15:52:16.189931Z"
+          "updatedAt": "2026-12-18T08:18:51.871016Z"
         }
       },
-      "createdAt": "2026-12-17T15:52:16Z",
-      "updatedAt": "2026-12-17T15:52:16.189931Z"
+      "createdAt": "2026-12-18T08:18:51Z",
+      "updatedAt": "2026-12-18T08:18:51.871016Z"
     }
   ],
   "devices": {
     "deck-1": {
       "name": "Steam Deck",
       "platform": "linux",
-      "updatedAt": "2026-12-17T15:52:16Z"
+      "updatedAt": "2026-12-18T08:17:51Z"
     },
     "pc-1": {
       "name": "Desktop",
       "platform": "linux",
-      "updatedAt": "2026-12-17T15:52:16Z"
+      "updatedAt": "2026-12-18T08:18:51Z"
     }
   }
 }

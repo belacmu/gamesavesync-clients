@@ -427,6 +427,7 @@ namespace gssui
                                 [](Ctx &cc, const std::string &name) { if (!name.empty()) { cc.model.config.set("device", name); cc.model.save_config(); cc.model.dirty = true; } }));
                         }, nullptr});
                     if (carryover_enabled(ctx.model)) { out.push_back({"Devices", "", true, [](Ctx &c) { c.nav.push(make_devices()); }, nullptr}); }
+                    if (carryover_enabled(ctx.model)) { out.push_back({"Trash", "", true, [](Ctx &c) { c.nav.push(make_trash()); }, nullptr}); }
                     out.push_back({"Automatic sync", ctx.auto_sync.enabled() ? "on" : "paused", true, [](Ctx &c)
                         {
                             c.model.config.set("auto", !c.auto_sync.enabled());

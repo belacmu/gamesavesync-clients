@@ -170,7 +170,14 @@ func fixLibraryExpect(t *testing.T, path string) map[string]any {
 	for _, d := range s.Devices() { // most recently seen first; a forgotten device is left out
 		devices = append(devices, map[string]any{"id": d.ID, "name": d.Name, "platform": d.Platform, "lastSeen": d.LastSeen.UTC().Format(time.RFC3339), "games": d.Games, "emulators": d.Emulators})
 	}
-	return map[string]any{"games": games, "devices": devices}
+	trash := func(list []library.Game) []map[string]any {
+		out := []map[string]any{}
+		for _, g := range list { // newest deletion first; only what can still be restored
+			out = append(out, map[string]any{"id": g.ID, "name": g.Name, "deletedAt": g.DeletedTime().UTC().Format(time.RFC3339), "expiresAt": g.DeletedTime().Add(library.TrashRetention).UTC().Format(time.RFC3339)})
+		}
+		return out
+	}
+	return map[string]any{"games": games, "devices": devices, "trash": trash(s.Trash())}
 }
 
 func TestGenerateFixtures(t *testing.T) {
@@ -345,7 +352,7 @@ func TestGenerateFixtures(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Second)
 		_, err = s.RegisterDevice("pc-1", "Desktop", "linux", now)
 		require.NoError(t, err)
-		_, err = s.RegisterDevice("deck-1", "Steam Deck", "linux", now)
+		_, err = s.RegisterDevice("deck-1", "Steam Deck", "linux", now.Add(-time.Minute)) // a minute apart, so the order of the Devices page is not a tie
 		require.NoError(t, err)
 		_, err = s.Save(library.Game{
 			ID: "11111111-1111-4111-8111-111111111111", Name: "Stardew Valley", StoreAppID: "413150", CreatedAt: now,
@@ -375,6 +382,53 @@ func TestGenerateFixtures(t *testing.T) {
 		path := mkLibrary("library-v3", true)
 		exp := fixLibraryExpect(t, path)
 		exp["version"], exp["readOnly"], exp["about"] = 3, false, "The same catalog after the Steam Deck was forgotten in Carryover's Devices page: version 3. The forgotten device's game settings are gone; its record stays (forgottenAt). A reader still reads it and may write it."
+		fixJSON(t, filepath.Join(filepath.Dir(filepath.Dir(path)), "expect.json"), map[string]any{"about": exp["about"], "library": exp})
+	}
+	{
+		// ---- library-trash: deleted games. Celeste was just deleted, Hades 40 days ago (past the retention, still holding its settings until someone expires it),
+		// Zelda was deleted for good; Stardew is live. Carryover's ExpireTrash then strips Hades ----
+		path := mkLibrary("library-trash", false)
+		s, err := library.Open(path)
+		require.NoError(t, err)
+		now := time.Now().UTC().Truncate(time.Second)
+		require.NoError(t, s.Delete("22222222-2222-4222-8222-222222222222")) // Celeste
+		hades, err := s.Save(library.Game{Name: "Hades", CreatedAt: now, Slots: []library.SaveSlot{{Key: "saves", Label: "Saves"}},
+			Devices: map[string]library.DeviceConfig{"pc-1": {DeviceName: "Desktop", Paths: map[string]string{"saves": "{home}/hades"}, LaunchMode: library.LaunchDirect}}}, "pc-1")
+		require.NoError(t, err)
+		zelda, err := s.Save(library.Game{Name: "Zelda", CreatedAt: now, Slots: []library.SaveSlot{{Key: "saves", Label: "Saves"}},
+			Devices: map[string]library.DeviceConfig{"pc-1": {DeviceName: "Desktop", Paths: map[string]string{"saves": "{home}/zelda"}, LaunchMode: library.LaunchDirect}}}, "pc-1")
+		require.NoError(t, err)
+		require.NoError(t, s.Delete(hades.ID))
+		require.NoError(t, s.Delete(zelda.ID))
+		require.NoError(t, s.DeleteForever(zelda.ID))
+		var doc map[string]any
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(b, &doc))
+		for _, g := range doc["games"].([]any) { // a deletion 40 days ago (the store can only delete "now")
+			if m := g.(map[string]any); m["id"] == hades.ID {
+				m["deletedAt"] = now.Add(-40 * 24 * time.Hour).Format(time.RFC3339)
+				m["updatedAt"] = m["deletedAt"]
+			}
+		}
+		fixJSON(t, path, doc)
+		exp := fixLibraryExpect(t, path)
+		exp["version"], exp["readOnly"], exp["now"] = 2, false, now.Format(time.RFC3339)
+		// what is left after Carryover's own ExpireTrash(now)
+		copyPath := filepath.Join(t.TempDir(), "library.json") // expiry writes the file: do it on a copy, the case keeps Hades with its settings
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(copyPath, raw, 0o644))
+		s2, err := library.Open(copyPath)
+		require.NoError(t, err)
+		_, err = s2.ExpireTrash(now)
+		require.NoError(t, err)
+		afterExpiry := []map[string]any{}
+		for _, g := range s2.Trash() {
+			afterExpiry = append(afterExpiry, map[string]any{"id": g.ID, "name": g.Name})
+		}
+		exp["trashAfterExpiry"] = afterExpiry
+		exp["about"] = "Deleted games as Carryover 0.8.2 writes them: Celeste is in the trash (its settings kept), Hades was deleted 40 days ago (still there until something expires it), Zelda was deleted for good (a tombstone with only its name), Stardew is live. After ExpireTrash(now) only Celeste is left in the trash."
 		fixJSON(t, filepath.Join(filepath.Dir(filepath.Dir(path)), "expect.json"), map[string]any{"about": exp["about"], "library": exp})
 	}
 	{

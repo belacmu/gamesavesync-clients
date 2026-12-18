@@ -70,8 +70,9 @@ namespace gssui
         Tone tone{Tone::Accent};
     };
 
-    /// A centred box with a message and one to three buttons. `choose` gets the button index, or -1 for Back.
-    std::unique_ptr<Screen> make_dialog(const std::string &title, const std::string &body, std::vector<DialogButton> buttons, std::function<void(Ctx &, int)> choose, Tone tone = Tone::Neutral);
+    /// A centred box with a message and one to three buttons. `choose` gets the button index, or -1 for Back. The last button is the one selected to begin with,
+    /// unless `focus` names another (a question about deleting starts on "Cancel").
+    std::unique_ptr<Screen> make_dialog(const std::string &title, const std::string &body, std::vector<DialogButton> buttons, std::function<void(Ctx &, int)> choose, Tone tone = Tone::Neutral, int focus = -1);
     std::unique_ptr<Screen> make_message(const std::string &title, const std::string &body, Tone tone = Tone::Neutral);
     /// An on-screen keyboard a controller can drive; a physical keyboard types straight into it.
     std::unique_ptr<Screen> make_text_input(const std::string &title, const std::string &initial, size_t maxLength, std::function<void(Ctx &, const std::string &)> done);
@@ -85,6 +86,10 @@ namespace gssui
     std::unique_ptr<Screen> make_versions(const std::string &id);
     /// Carryover's Devices page, read only: this device and the other devices the shared library knows.
     std::unique_ptr<Screen> make_devices();
+    /// Carryover's Trash page: games deleted from the shared library, restorable for 30 days.
+    std::unique_ptr<Screen> make_trash();
+    /// A wait for a job on Drive: `job` runs on the worker, then the screen leaves and `done` is told how it went (and the reason when it did not).
+    std::unique_ptr<Screen> make_working(const std::string &title, const std::string &text, std::function<bool(Model &, std::string &)> job, std::function<void(Ctx &, bool, const std::string &)> done);
     std::unique_ptr<Screen> make_add_game();
     /// The "where are the saves?" screen for a game that is already added, to pick another location or folder.
     std::unique_ptr<Screen> make_add_game_for(const std::string &gameId);

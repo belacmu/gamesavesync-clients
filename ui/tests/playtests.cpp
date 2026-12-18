@@ -1373,6 +1373,130 @@ int main()
         check(d.app->screen_depth() == 1, "and Back from the sort list changes nothing");
     }
 
+    // ---- Carryover's Trash: a game is deleted from the library on its page, shows up in Settings > Trash, can be restored or deleted for good ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device d(cloud, clock, "Handheld", "dev-a", false);
+        d.settle();
+        for (int i = 0; i < 40 && cloud_key(cloud).empty(); ++i) { clock.time += 10; d.wait(20); }   // the first sync registers the game in the shared library
+        auto library = [&]() { std::string text; cloud.read("/cloud", "library.json", text); gss::Json lib; gss::Json::parse(text, lib); return lib; };
+        auto game_node = [&]() -> gss::Json { const gss::Json lib = library(); return lib.get("games").items().empty() ? gss::Json::object() : lib.get("games").items()[0]; };
+        auto trash_rows = [&]() { int n = 0; const gss::Json lib = library(); for (const gss::Json &g : lib.get("games").items()) { if (g.get("deleted").boolean(false) && !g.get("devices").members().empty()) { ++n; } } return n; };
+        check(library().get("games").items().size() == 1 && !game_node().get("deleted").boolean(false), "(setup) the game is in the shared library");
+        int tab = 0;                                                 // the section the home screen is on: Library, Cloud, Settings (it stays where it was left)
+        auto go_to_tab = [&](int want) { for (int i = 0; i < (want - tab + 3) % 3; ++i) { d.press(Key::PageDown); } tab = want; };
+        auto to_trash_page = [&]()
+        {
+            while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+            go_to_tab(2);
+            d.pump([&]() { return false; }, 400);
+            for (int i = 0; i < 12; ++i) { d.press(Key::Up); }       // the settings list remembers where it was
+            d.press(Key::Down); d.press(Key::Down); d.press(Key::Down);   // Recent activity, Device name, Devices, Trash
+            d.press(Key::Accept);
+            d.pump([&]() { return d.app->screen_title() == "Trash"; }, 2000);
+            d.pump([&]() { return false; }, 1500);                  // the library is read
+        };
+        // Settings > Trash is empty to begin with
+        to_trash_page();
+        check(d.app->screen_title() == "Trash", "Settings has a Trash page");
+        d.press(Key::Accept);                                        // nothing to choose: nothing happens
+        check(d.app->screen_depth() == 2, "an empty trash has nothing to open");
+        d.press(Key::Back);
+        // the game's page -> More -> Delete from library...
+        while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+        go_to_tab(0);                                                // back to the Library tab
+        d.pump([&]() { return false; }, 300);
+        for (int i = 0; i < 6; ++i) { d.press(Key::Up); }
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);   // the first game (as the search test finds it)
+        d.pump([&]() { return false; }, 400);
+        if (d.app->screen_depth() < 2) { d.press(Key::Down); d.press(Key::Accept); d.pump([&]() { return false; }, 400); }
+        check(d.app->screen_depth() == 2, "(setup) the game's page is open");
+        d.press(Key::Down); for (int i = 0; i < 4; ++i) { d.press(Key::Right); }   // the last of the buttons: More
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_depth() == 3, "More opens its list");
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);   // Where its saves go, Stop syncing, Delete from library...
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_title() == "Delete game", "Delete from library asks first");
+        d.press(Key::Accept);                                        // Cancel
+        d.pump([&]() { return false; }, 300);
+        check(!game_node().get("deleted").boolean(false), "Cancel deletes nothing");
+        // again, and confirm
+        d.press(Key::Accept);                                        // More (the cursor is still on it)
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Right); d.press(Key::Accept);                   // Move to trash
+        d.pump([&]() { return game_node().get("deleted").boolean(false); }, 6000);
+        check(game_node().get("deleted").boolean(false) && !game_node().get("deletedAt").str().empty(), "the game is in the trash in the shared library");
+        check(!game_node().get("devices").members().empty() && !game_node().get("slots").items().empty(), "with its settings kept");
+        d.pump([&]() { return d.app->screen_title() == "Moved to the trash"; }, 3000);
+        check(d.app->screen_title() == "Moved to the trash", "and the player is told where it went");
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 400);
+        {
+            Model after(d.plat);
+            after.load();
+            check(after.find("insaniquarium") == nullptr || !after.find("insaniquarium")->added, "it is gone from this device's list");
+        }
+        // Settings > Trash lists it; Restore brings it back
+        to_trash_page();
+        d.press(Key::Accept);                                        // the game
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_depth() == 3, "choosing a game in the trash offers Restore and Delete permanently");
+        d.press(Key::Accept);                                        // Restore
+        d.pump([&]() { return !game_node().get("deleted").boolean(false); }, 6000);
+        check(!game_node().get("deleted").boolean(false) && game_node().get("deletedAt").str().empty(), "Restore takes the game out of the trash for every device");
+        check(!game_node().get("devices").members().empty(), "with its settings as they were");
+        d.pump([&]() { return d.app->screen_title() == "Done"; }, 3000);
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 1500);
+        check(d.app->screen_title() == "Trash", "and the Trash page is back");
+        d.press(Key::Accept);                                        // empty now: nothing to open
+        check(d.app->screen_depth() == 2, "now empty");
+        // Delete permanently: the library keeps only the name; the cloud's saves stay
+        {
+            gss::Json lib = library();
+            gss::Json node = lib.get("games").items()[0];
+            node.set("deleted", true).set("deletedAt", "2026-11-20T10:00:00.000Z");
+            gss::Json games = gss::Json::array();
+            games.push(node);
+            lib.set("games", games);
+            cloud.put("/cloud", "library.json", lib.dump(true));
+        }
+        d.press(Key::Back);
+        to_trash_page();
+        check(trash_rows() == 1, "(setup) a game deleted on another device is in the trash");
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Down); d.press(Key::Accept);                    // Delete permanently...
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_title().rfind("Delete ", 0) == 0, "deleting for good asks first");
+        d.press(Key::Right); d.press(Key::Accept);
+        d.pump([&]() { return trash_rows() == 0; }, 6000);
+        check(trash_rows() == 0 && game_node().get("deleted").boolean(false) && game_node().get("devices").members().empty() && game_node().get("slots").items().empty(), "it is a bare tombstone: only its name is left");
+        check(!game_node().get("name").str().empty(), "which still has its name");
+        // anything in the trash for more than 30 days loses its settings when the page opens
+        {
+            gss::Json lib = library();
+            gss::Json node = lib.get("games").items()[0];
+            gss::Json other = node;
+            other.set("id", "old-one").set("name", "Old Quest").set("deleted", true).set("deletedAt", "2020-01-01T00:00:00.000Z");
+            gss::Json devices = gss::Json::object(), dev = gss::Json::object();
+            dev.set("deviceName", "PC");
+            devices.set("dev-pc", dev);
+            other.set("devices", devices);
+            gss::Json games = gss::Json::array();
+            games.push(node); games.push(other);
+            lib.set("games", games);
+            cloud.put("/cloud", "library.json", lib.dump(true));
+        }
+        while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+        to_trash_page();
+        check(trash_rows() == 0, "a game that has been in the trash for over 30 days is stripped of its settings when the Trash opens");
+        while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+    }
+
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----
     {
         auto layout = [&](const std::string &configText, bool &written, std::string &deviceId) {

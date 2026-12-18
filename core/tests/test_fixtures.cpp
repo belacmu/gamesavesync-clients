@@ -235,6 +235,29 @@ namespace
             CHECK_EQ(devices[i].games, static_cast<int>(d.get("games").num()));
             CHECK_EQ(devices[i].emulators, static_cast<int>(d.get("emulators").num()));
         }
+        // The trash: what Carryover lists as restorable, newest deletion first, with when it is deleted and when it expires.
+        if (want.has("trash"))
+        {
+            const auto trash = library.trash();
+            CHECK_EQ(trash.size(), want.get("trash").items().size());
+            for (size_t i = 0; i < want.get("trash").items().size() && i < trash.size(); ++i)
+            {
+                const Json &t = want.get("trash").items()[i];
+                CHECK_EQ(trash[i].id, t.get("id").str());
+                CHECK_EQ(trash[i].name, t.get("name").str());
+                CHECK_EQ(static_cast<long long>(trash[i].deleted_at), static_cast<long long>(parse_time(t.get("deletedAt").str())));
+                CHECK_EQ(static_cast<long long>(trash[i].expires_at), static_cast<long long>(parse_time(t.get("expiresAt").str())));
+            }
+            // After our expiry runs at the same moment as Carryover's, the same games are left in the trash.
+            if (want.has("trashAfterExpiry"))
+            {
+                std::string e;
+                library.expire_trash(want.get("now").str(), e);
+                const auto left = library.trash();
+                CHECK_EQ(left.size(), want.get("trashAfterExpiry").items().size());
+                for (size_t i = 0; i < want.get("trashAfterExpiry").items().size() && i < left.size(); ++i) { CHECK_EQ(left[i].id, want.get("trashAfterExpiry").items()[i].get("id").str()); }
+            }
+        }
         // A catalog from a newer Carryover is never changed: not by a registration, not by anything else.
         if (want.get("readOnly").boolean())
         {

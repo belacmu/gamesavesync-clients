@@ -604,3 +604,104 @@ void test_carryover_library()
         CHECK((library.setup_devices(KART_ID, EDEN_ID) == std::vector<std::string>{"Desktop", "RG34XX SP"}) || (library.setup_devices(KART_ID, EDEN_ID) == std::vector<std::string>{"RG34XX SP", "Desktop"}));
     }
 }
+
+// The trash: a deletion is a tombstone that syncs to every device and keeps the game's settings for 30 days (Carryover's library.TrashRetention).
+void test_carryover_trash()
+{
+    const std::string NOW = "2026-12-18T10:00:00.000Z";
+    const std::string text = R"({
+  "version": 2,
+  "games": [
+    {"id": "g-live", "name": "Stardew Valley", "storeAppId": "413150", "slots": [{"key": "saves", "label": "Saves"}],
+     "devices": {"pc-1": {"deviceName": "Desktop", "paths": {"saves": "/home/me/saves"}, "launchMode": "direct", "updatedAt": "2026-11-12T10:00:00Z"}},
+     "createdAt": "2026-11-12T10:00:00Z", "updatedAt": "2026-11-12T10:00:00Z"},
+    {"id": "g-recent", "name": "Celeste", "slots": [{"key": "Saves", "label": "Saves"}], "deleted": true, "deletedAt": "2026-12-13T10:00:00Z",
+     "devices": {"deck-1": {"deviceName": "Steam Deck", "paths": {"Saves": "/celeste"}, "launchMode": "direct", "updatedAt": "2026-11-13T10:00:00Z"}},
+     "createdAt": "2026-11-13T10:00:00Z", "updatedAt": "2026-12-13T10:00:00Z"},
+    {"id": "g-old", "name": "Hades", "slots": [{"key": "saves", "label": "Saves"}], "deleted": true, "deletedAt": "2026-10-28T10:00:00Z", "futureField": 1,
+     "devices": {"pc-1": {"deviceName": "Desktop", "paths": {"saves": "/hades"}, "launchMode": "direct", "updatedAt": "2026-10-01T10:00:00Z"}},
+     "createdAt": "2026-10-01T10:00:00Z", "updatedAt": "2026-10-28T10:00:00Z"},
+    {"id": "g-legacy", "name": "No deletedAt", "slots": [{"key": "saves", "label": "Saves"}], "deleted": true,
+     "devices": {"pc-1": {"deviceName": "Desktop", "paths": {"saves": "/x"}, "launchMode": "direct", "updatedAt": "2026-12-16T10:00:00Z"}},
+     "createdAt": "2026-12-01T10:00:00Z", "updatedAt": "2026-12-16T10:00:00Z"},
+    {"id": "g-gone", "name": "Long gone", "deleted": true, "deletedAt": "2026-09-01T10:00:00Z", "devices": {}, "createdAt": "2026-08-01T10:00:00Z", "updatedAt": "2026-09-01T10:00:00Z"}
+  ],
+  "devices": {"pc-1": {"name": "Desktop", "platform": "linux", "updatedAt": "2026-11-12T10:00:00Z"}}
+})";
+    Library library;
+    std::string error;
+    CHECK(Library::parse(text, library, error));
+
+    // what is in the trash: restorable ones only, newest deletion first; a tombstone from before deletedAt existed is timed by updatedAt
+    std::vector<TrashedGame> trash = library.trash();
+    CHECK_EQ(trash.size(), static_cast<size_t>(3));
+    CHECK_EQ(trash[0].id, std::string("g-legacy"));
+    CHECK_EQ(trash[1].id, std::string("g-recent"));
+    CHECK_EQ(trash[2].id, std::string("g-old"));
+    CHECK_EQ(trash[1].name, std::string("Celeste"));
+    CHECK_EQ(static_cast<long long>(trash[1].deleted_at), static_cast<long long>(parse_time("2026-12-13T10:00:00Z")));
+    CHECK_EQ(static_cast<long long>(trash[1].expires_at - trash[1].deleted_at), 30LL * 24 * 3600);
+    CHECK(library.games().size() == 1 && library.games()[0].id == "g-live");     // the trash is not in the library
+
+    // delete: a tombstone that keeps the settings; deleting twice changes nothing; an unknown game is refused
+    CHECK(library.delete_game("g-live", NOW, error));
+    const Json deleted = parse_json(library.dump());
+    const Json &node = deleted.get("games").items()[0];
+    CHECK(node.get("deleted").boolean() && node.get("deletedAt").str() == NOW && node.get("updatedAt").str() == NOW);
+    CHECK_EQ(node.get("devices").get("pc-1").get("paths").get("saves").str(), std::string("/home/me/saves"));   // its settings are still there
+    CHECK(library.games().empty());
+    CHECK(!library.delete_game("g-live", "2026-12-18T11:00:00.000Z", error) && error.empty());
+    CHECK(parse_json(library.dump()).get("games").items()[0].get("deletedAt").str() == NOW);
+    CHECK(!library.delete_game("nope", NOW, error) && !error.empty());
+    error.clear();
+
+    // restore: the settings are as they were; a game that is not in the trash changes nothing; one whose settings are gone is refused
+    CHECK(library.restore_game("g-live", "2026-12-18T12:00:00.000Z", error));
+    const Json restored = parse_json(library.dump());
+    const Json &back = restored.get("games").items()[0];
+    CHECK(!back.has("deleted") && !back.has("deletedAt") && back.get("updatedAt").str() == "2026-12-18T12:00:00.000Z");
+    CHECK_EQ(back.get("devices").get("pc-1").get("paths").get("saves").str(), std::string("/home/me/saves"));
+    CHECK(library.games().size() == 1);
+    CHECK(!library.restore_game("g-live", NOW, error) && error.empty());
+    CHECK(!library.restore_game("g-gone", NOW, error) && error.find("deleted for good") != std::string::npos);
+    error.clear();
+
+    // deleted for good: only what identifies the game stays (and the time it was deleted, when it was already in the trash)
+    CHECK(library.delete_game_forever("g-recent", NOW, error));
+    const Json forever = parse_json(library.dump());
+    const Json *tomb = nullptr;
+    for (const Json &g : forever.get("games").items()) { if (g.get("id").str() == "g-recent") { tomb = &g; } }
+    CHECK(tomb != nullptr);
+    if (tomb)
+    {
+        CHECK(tomb->get("deleted").boolean() && tomb->get("name").str() == "Celeste" && tomb->get("devices").members().empty() && !tomb->has("slots"));
+        CHECK_EQ(tomb->get("deletedAt").str(), std::string("2026-12-13T10:00:00Z"));
+        CHECK_EQ(tomb->get("createdAt").str(), std::string("2026-11-13T10:00:00Z"));
+        CHECK_EQ(tomb->get("updatedAt").str(), NOW);
+    }
+    CHECK(!library.delete_game_forever("g-recent", NOW, error));                   // already gone: nothing to do
+    CHECK(library.trash().size() == 2);
+    CHECK(!library.restore_game("g-recent", NOW, error) && !error.empty());
+    error.clear();
+
+    // a live game deleted for good takes the time of the deletion
+    CHECK(library.delete_game_forever("g-live", NOW, error));
+    const Json liveForever = parse_json(library.dump());
+    for (const Json &g : liveForever.get("games").items()) { if (g.get("id").str() == "g-live") { CHECK_EQ(g.get("deletedAt").str(), NOW); } }
+
+    // expiry: what has been in the trash longer than 30 days loses its settings; the rest stays; unknown fields go with the settings
+    CHECK(library.expire_trash(NOW, error));
+    trash = library.trash();
+    CHECK(trash.size() == 1 && trash[0].id == "g-legacy");
+    const Json expired = parse_json(library.dump());
+    for (const Json &g : expired.get("games").items())
+    {
+        if (g.get("id").str() == "g-old") { CHECK(g.get("deleted").boolean() && g.get("devices").members().empty() && !g.has("futureField") && g.get("deletedAt").str() == "2026-10-28T10:00:00Z"); }
+    }
+    CHECK(!library.expire_trash(NOW, error));                                      // nothing more to expire
+    // exactly 30 days is still kept; one second more is not
+    Library edge;
+    CHECK(Library::parse(R"({"version":2,"games":[{"id":"e","name":"E","slots":[{"key":"s","label":"s"}],"deleted":true,"deletedAt":"2026-11-18T10:00:00Z","devices":{"p":{"deviceName":"P","paths":{}}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-18T10:00:00Z"}]})", edge, error));
+    CHECK(!edge.expire_trash("2026-12-18T10:00:00.000Z", error) && edge.trash().size() == 1);
+    CHECK(edge.expire_trash("2026-12-18T10:00:01.000Z", error) && edge.trash().empty());
+}

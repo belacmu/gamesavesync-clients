@@ -64,6 +64,17 @@ namespace gssui
     /// How many files under `root` this location's patterns would take as saves.
     int save_files_in(Model &model, const std::string &root, const std::vector<std::string> &include, const std::vector<std::string> &exclude);
 
+    /// The shared library's id for a game on this device: the one it is bound to or was linked to. "" when it has not joined the shared library yet.
+    std::string carryover_library_id(Model &model, const std::string &gameId);
+
+    /// Carryover's Trash, as its Delete game and Trash page do them. All of these talk to the cloud (call them from a worker) and change the shared library, so
+    /// every device sees it: a deleted game goes to the trash with all its settings and stays restorable for 30 days; saves and backups on Drive are not touched.
+    bool carryover_trash_game(Model &model, const std::string &libraryId, std::string &error);
+    bool carryover_restore_game(Model &model, const std::string &libraryId, std::string &error);
+    bool carryover_delete_game_forever(Model &model, const std::string &libraryId, std::string &error);
+    /// What is in the trash, newest first. Games that have been there longer than 30 days lose their settings first, as Carryover does when its Trash page opens.
+    bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error);
+
     /// Makes `job.binding` right for a game: none when Carryover's layout is off, the stored one when it is still good, else the game is registered in the
     /// cloud's library.json (needs `cloud`). False, with the reason, when it cannot be told yet (offline, no emulator named): the game is then not synced
     /// at all, never synced in our own layout by mistake. Safe to call from a worker thread.

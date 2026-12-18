@@ -209,4 +209,87 @@ func TestLibraryInteropWithGSS(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "/mnt/SDCARD/Saves/stardew", game.Devices["handheld-1"].Paths["saves"])
 	require.Equal(t, "nxsave:0100E65002BB8001", game.Devices["switch-1"].Paths["saves"])
+
+	// 9. The trash. Our delete is a tombstone Carryover's store understands: the game leaves its list and appears in its trash with every setting kept,
+	// and its restore brings it back as it was. Deleting for good leaves only what identifies the game. Expiry strips what is past the retention.
+	trash := func(op, id string) map[string]string {
+		t.Helper()
+		full := []string{cloudDir, filepath.Join(oursRoot, "state-handheld-1"), "handheld-1", "RG34XX SP", "unused", "saves=" + filepath.Join(oursRoot, "saves-handheld-1"), "trash", op, id}
+		out, err := exec.Command(bin, full...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		fields := map[string]string{}
+		line := strings.TrimSpace(string(out))
+		require.True(t, strings.HasPrefix(line, "OK="), line)
+		for _, part := range strings.SplitN(line, " ", 3) {
+			if k, v, ok := strings.Cut(part, "="); ok {
+				fields[k] = v
+			}
+		}
+		t.Logf("ours trash %s -> %s", op, line)
+		return fields
+	}
+	merge()
+	before9, err := pc.Get(stardew.ID)
+	require.NoError(t, err)
+	require.Equal(t, "1", trash("delete", stardew.ID)["OK"])
+	merge()
+	_, err = pc.Get(stardew.ID)
+	require.ErrorIs(t, err, library.ErrNotFound, "a game we deleted is still in Carryover's list")
+	for _, g := range pc.List() {
+		require.NotEqual(t, stardew.ID, g.ID)
+	}
+	var inTrash *library.Game
+	for _, g := range pc.Trash() {
+		if g.ID == stardew.ID {
+			g := g
+			inTrash = &g
+		}
+	}
+	require.NotNil(t, inTrash, "a game we deleted is not in Carryover's trash")
+	require.True(t, inTrash.Restorable())
+	require.WithinDuration(t, time.Now(), inTrash.DeletedTime(), time.Minute)
+	require.Equal(t, before9.Devices["pc-1"].Paths, inTrash.Devices["pc-1"].Paths, "deleting lost the PC's settings")
+	require.Equal(t, before9.Slots, inTrash.Slots)
+	require.Equal(t, "1", trash("delete", stardew.ID)["OK"], "deleting twice is not an error")
+	merge()
+	require.Equal(t, "1", trash("restore", stardew.ID)["OK"])
+	merge()
+	back, err := pc.Get(stardew.ID)
+	require.NoError(t, err, "a game we restored is not back in Carryover's list")
+	require.Equal(t, before9.Devices["pc-1"].Paths, back.Devices["pc-1"].Paths)
+	require.Equal(t, before9.Devices["switch-1"].Paths, back.Devices["switch-1"].Paths)
+	require.False(t, back.Deleted)
+	// deleted for good: Carryover sees a tombstone it can't restore
+	require.Equal(t, "1", trash("delete", stardew.ID)["OK"])
+	merge()
+	require.Equal(t, "1", trash("forever", stardew.ID)["OK"])
+	merge()
+	gone, err := pc.GetAny(stardew.ID)
+	require.NoError(t, err)
+	require.True(t, gone.Deleted)
+	require.False(t, gone.Restorable(), "a game we deleted for good can still be restored")
+	require.Empty(t, gone.Devices)
+	require.Equal(t, "Stardew Valley (PC copy)", gone.Name, "the tombstone lost the name")
+	_, err = pc.Restore(stardew.ID)
+	require.ErrorIs(t, err, library.ErrNotRestorable)
+	require.Equal(t, "0", trash("restore", stardew.ID)["OK"], "restoring a game that is gone must be refused")
+	// expiry: a game Carryover deleted 40 days ago is stripped by ours exactly as its own ExpireTrash would
+	old, err := pc.Save(library.Game{Name: "Hades", Slots: []library.SaveSlot{{Key: "saves", Label: "Saves"}},
+		Devices: map[string]library.DeviceConfig{"pc-1": {DeviceName: "Desktop", Paths: map[string]string{"saves": "/hades"}, LaunchMode: library.LaunchDirect}}}, "pc-1")
+	require.NoError(t, err)
+	require.NoError(t, pc.Delete(old.ID))
+	catalog := pc.Catalog()
+	for i := range catalog.Games {
+		if catalog.Games[i].ID == old.ID {
+			catalog.Games[i].DeletedAt = time.Now().UTC().Add(-40 * 24 * time.Hour)
+		}
+	}
+	writeCloud(catalog)
+	require.Equal(t, "1", trash("expire", "-")["CHANGED"])
+	merge()
+	stripped, err := pc.GetAny(old.ID)
+	require.NoError(t, err)
+	require.True(t, stripped.Deleted)
+	require.False(t, stripped.Restorable(), "an expired game can still be restored")
+	require.Equal(t, "0", trash("expire", "-")["CHANGED"], "nothing more to expire")
 }

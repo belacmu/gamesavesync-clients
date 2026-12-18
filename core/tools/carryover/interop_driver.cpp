@@ -127,6 +127,26 @@ int main(int argc, char **argv)
         std::printf("OK=%d MSG=%s\n", ok ? 1 : 0, error.c_str());
         return 0;
     }
+    // trash <op> <game id>: op is delete (to the trash), restore, forever (delete for good) or expire (the trash is emptied of what is older than 30 days; the id is ignored)
+    if (command == "trash")
+    {
+        if (argc < 10) { return 2; }
+        const std::string op = argv[8], id = argv[9];
+        const std::string now = carryover::format_time(clock.now());
+        std::string error;
+        bool changed = false;
+        const bool ok = carryover::update_library(cloud, [&](carryover::Library &library, std::string &e)
+        {
+            if (op == "delete") { changed = library.delete_game(id, now, e); }
+            else if (op == "restore") { changed = library.restore_game(id, now, e); }
+            else if (op == "forever") { changed = library.delete_game_forever(id, now, e); }
+            else if (op == "expire") { changed = library.expire_trash(now, e); }
+            else { e = "unknown trash operation"; return false; }
+            return e.empty();
+        }, error);
+        std::printf("OK=%d CHANGED=%d MSG=%s\n", ok ? 1 : 0, changed ? 1 : 0, error.c_str());
+        return 0;
+    }
     if (command == "lock") { std::printf("ACTION=none OK=%d LOCKED=0 LOCKNAME= MSG=lock\n", syncer.acquire_lock(game) ? 1 : 0); return 0; }
     if (command == "unlock") { std::printf("ACTION=none OK=%d LOCKED=0 LOCKNAME= MSG=unlock\n", syncer.release_lock(game) ? 1 : 0); return 0; }
 

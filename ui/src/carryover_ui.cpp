@@ -8,6 +8,7 @@
 #include "nav.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <mutex>
 #include <cctype>
 #include <set>
@@ -505,6 +506,50 @@ namespace gssui
         save_file(model, file);
         job.binding = binding;
         return true;
+    }
+
+    namespace
+    {
+        // Opens the cloud and changes library.json there; the write is refused when Drive is not signed in, and nothing is changed unless `edit` changes it.
+        bool edit_library(Model &model, const std::function<bool(gss::carryover::Library &, const std::string &, std::string &)> &edit, std::string &error)
+        {
+            if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
+            if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
+            std::string problem;
+            auto cloud = model.plat.cloud->open(problem);
+            if (!cloud) { error = problem; return false; }
+            const std::string now = gss::carryover::format_time(model.plat.clock ? model.plat.clock->now() : 0);
+            return gss::carryover::update_library(*cloud, [&](gss::carryover::Library &library, std::string &e) { return edit(library, now, e); }, error);
+        }
+    } // namespace
+
+    std::string carryover_library_id(Model &model, const std::string &gameId)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const gss::Json entry = load_file(model).get("games").get(gameId);
+        return entry.get("game_id").str().empty() ? entry.get("link_game_id").str() : entry.get("game_id").str();
+    }
+
+    // A change that finds nothing to do (already in the trash, already restored) is not an error: another device got there first, which is what the player wanted.
+    bool carryover_trash_game(Model &model, const std::string &libraryId, std::string &error)
+    {
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.delete_game(libraryId, now, e); return e.empty(); }, error);
+    }
+
+    bool carryover_restore_game(Model &model, const std::string &libraryId, std::string &error)
+    {
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.restore_game(libraryId, now, e); return e.empty(); }, error);
+    }
+
+    bool carryover_delete_game_forever(Model &model, const std::string &libraryId, std::string &error)
+    {
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.delete_game_forever(libraryId, now, e); return e.empty(); }, error);
+    }
+
+    bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error)
+    {
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)
+                            { library.expire_trash(now, e); if (!e.empty()) { return false; } out = library.trash(); return true; }, error);
     }
 
     bool carryover_write_launch(Model &model, const std::string &gameId, std::string &error)

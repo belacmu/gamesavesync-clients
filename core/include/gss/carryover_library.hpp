@@ -106,6 +106,19 @@ namespace gss::carryover
         int emulators{0};        // emulators set up on it (not those in the trash)
     };
 
+    /// How long a deleted game can be restored (Carryover's library.TrashRetention: 30 days). After that its settings are removed for good.
+    constexpr double TRASH_SECONDS = 30.0 * 24 * 3600;
+
+    /// A deleted game that can still be restored.
+    struct TrashedGame
+    {
+        std::string id;
+        std::string name;
+        double deleted_at{0};    // seconds since the epoch
+        double expires_at{0};    // when its settings are removed for good
+        int emulators{0};        // how many emulator profiles it keeps
+    };
+
     class Library
     {
         public:
@@ -160,6 +173,18 @@ namespace gss::carryover
             /// `emulator` on the emulator's. Touches only this device's entries (their own `updatedAt`, never the game's or the emulator's).
             bool set_launch(const std::string &gameId, const DeviceRef &device, const std::string &emulatorId, const LaunchConfig &game, const LaunchConfig &emulator,
                             const std::string &now, std::string &error);
+
+            // ---- the trash (a deletion is a tombstone that syncs to every device and keeps the game's settings for TRASH_SECONDS) ----
+            /// The deleted games that can still be restored, newest deletion first.
+            std::vector<TrashedGame> trash() const;
+            /// Moves a game to the trash on every device. Deleting one that is already in the trash changes nothing.
+            bool delete_game(const std::string &gameId, const std::string &now, std::string &error);
+            /// Takes a game out of the trash with its settings as they were. False, with `error`, for one whose settings are gone.
+            bool restore_game(const std::string &gameId, const std::string &now, std::string &error);
+            /// Deletes a game for good, live or in the trash: only what identifies it stays. Its cloud saves are not touched.
+            bool delete_game_forever(const std::string &gameId, const std::string &now, std::string &error);
+            /// Removes the settings of the games that have been in the trash longer than TRASH_SECONDS. True if there was any.
+            bool expire_trash(const std::string &now, std::string &error);
 
         private:
             Json *game_node(const std::string &id);

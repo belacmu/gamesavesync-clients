@@ -39,6 +39,7 @@ void test_launch();
 void test_sync_carryover();
 void test_drive_streaming();
 void test_carryover_library();
+void test_carryover_trash();
 void test_fixtures();
 
 struct Case { const char *name; void (*run)(); };
@@ -57,7 +58,7 @@ int main()
         {"sync over drive", test_sync_over_drive},
         {"transform steps", test_transform_steps}, {"recipe transforms", test_recipe_transforms},
         {"sync with conversion", test_sync_with_conversion}, {"codec needed, older state", test_conversion_needs_codec_and_older_state},
-        {"cheap probe", test_probe}, {"streaming download", test_streaming_download}, {"http wire format", test_httpwire}, {"overlay model", test_overlay_model}, {"three devices, real recipes", test_three_devices}, {"save summary", test_summary}, {"multi-device random walk", test_multi_device_fuzz}, {"parser fuzzing", test_parser_fuzz}, {"updates", test_update}, {"drive streaming", test_drive_streaming}, {"game database", test_gamedb}, {"carryover login (rclone.conf)", test_rclone}, {"launching games", test_launch}, {"carryover layout", test_carryover}, {"restore from carryover backups", test_carryover_restore}, {"sync over carryover layout", test_sync_carryover}, {"carryover library", test_carryover_library}, {"shared fixtures", test_fixtures},
+        {"cheap probe", test_probe}, {"streaming download", test_streaming_download}, {"http wire format", test_httpwire}, {"overlay model", test_overlay_model}, {"three devices, real recipes", test_three_devices}, {"save summary", test_summary}, {"multi-device random walk", test_multi_device_fuzz}, {"parser fuzzing", test_parser_fuzz}, {"updates", test_update}, {"drive streaming", test_drive_streaming}, {"game database", test_gamedb}, {"carryover login (rclone.conf)", test_rclone}, {"launching games", test_launch}, {"carryover layout", test_carryover}, {"restore from carryover backups", test_carryover_restore}, {"sync over carryover layout", test_sync_carryover}, {"carryover library", test_carryover_library}, {"carryover trash", test_carryover_trash}, {"shared fixtures", test_fixtures},
     };
     for (const Case &c : cases)
     {

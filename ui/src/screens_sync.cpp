@@ -841,6 +841,227 @@ namespace gssui
                 std::shared_ptr<DevicesShared> m_shared;
         };
 
+        // A job on Drive that the player waits for ("Moving it to the trash..."): runs on the worker, then leaves the screen and tells what came of it.
+        struct WorkingShared
+        {
+            std::mutex mutex;
+            bool finished{false};
+            bool ok{false};
+            std::string problem;
+        };
+
+        class WorkingScreen : public Screen
+        {
+            public:
+                WorkingScreen(std::string title, std::string text, std::function<bool(Model &, std::string &)> job, std::function<void(Ctx &, bool, const std::string &)> done)
+                    : m_title(std::move(title)), m_text(std::move(text)), m_job(std::move(job)), m_done(std::move(done)) {}
+                std::string title(const Model &) const override { return m_title; }
+                bool animated() const override { return true; }
+                void draw(Frame &f, Rect content, Ctx &) override
+                {
+                    draw_spinner(f, content.w / 2, content.y + content.h / 2 - f.m.u(20), f.m.u(80));
+                    f.canvas.text((content.w - f.canvas.text_width(m_text, f.m.large())) / 2, content.y + content.h / 2 + f.m.u(40), m_text, f.m.large(), f.theme.text);
+                }
+                void update(Ctx &ctx, float) override
+                {
+                    if (!m_shared)
+                    {
+                        if (ctx.worker.busy()) { return; }
+                        m_shared = std::make_shared<WorkingShared>();
+                        Model *model = &ctx.model;
+                        auto shared = m_shared;
+                        auto job = m_job;
+                        ctx.worker.start([model, shared, job]()
+                        {
+                            std::string problem;
+                            const bool ok = job(*model, problem);
+                            std::lock_guard<std::mutex> lock(shared->mutex);
+                            shared->ok = ok; shared->problem = problem; shared->finished = true;
+                        });
+                        return;
+                    }
+                    bool ok = false;
+                    std::string problem;
+                    {
+                        std::lock_guard<std::mutex> lock(m_shared->mutex);
+                        if (!m_shared->finished) { return; }
+                        ok = m_shared->ok; problem = m_shared->problem;
+                    }
+                    ctx.nav.pop();
+                    ctx.model.dirty = true;
+                    m_done(ctx, ok, problem);
+                }
+
+            private:
+                std::string m_title, m_text;
+                std::function<bool(Model &, std::string &)> m_job;
+                std::function<void(Ctx &, bool, const std::string &)> m_done;
+                std::shared_ptr<WorkingShared> m_shared;
+        };
+
+        // Carryover's Trash page: the games deleted from the shared library, restorable for 30 days with all their settings. Restoring and deleting for good change the
+        // shared library for every device. Emulators in the trash and the cloud saves of deleted games ("Leftover cloud saves") are not here yet (see PARITY.md).
+        struct TrashShared
+        {
+            std::mutex mutex;
+            bool finished{false};
+            bool ok{true};
+            bool stale{false};      // something changed from this screen: read it again
+            std::string problem;
+            std::vector<gss::carryover::TrashedGame> games;
+        };
+
+        class TrashScreen : public Screen
+        {
+            public:
+                std::string title(const Model &) const override { return "Trash"; }
+                bool animated() const override { return m_loading; }
+                std::vector<Hint> hints(const Model &m) const override
+                {
+                    if (m_games.empty()) { return {hint(m, Key::Back, "Back")}; }
+                    return {hint(m, Key::Accept, "Choose"), hint(m, Key::Back, "Back")};
+                }
+
+                void draw(Frame &f, Rect content, Ctx &ctx) override
+                {
+                    Canvas &c = f.canvas;
+                    const int pad = f.m.u(32);
+                    if (m_loading)
+                    {
+                        draw_spinner(f, content.w / 2, content.y + content.h / 2 - f.m.u(20), f.m.u(80));
+                        const std::string text = "Reading the shared library...";
+                        c.text((content.w - c.text_width(text, f.m.large())) / 2, content.y + content.h / 2 + f.m.u(40), text, f.m.large(), f.theme.text);
+                        return;
+                    }
+                    if (!m_problem.empty()) { c.text_wrapped({pad, content.y + f.m.u(40), content.w - pad * 2, content.h}, m_problem, f.m.large(), f.theme.text); return; }
+                    int top = content.y + f.m.u(14);
+                    top += c.text_wrapped({pad, top, content.w - pad * 2, f.m.u(150)}, "Deleted games stay here for 30 days and can be restored with all their settings. Their saves and backups on Drive are not touched unless you delete them too.", f.m.body(), f.theme.text_dim, 4) + f.m.u(12);
+                    if (m_games.empty())
+                    {
+                        const std::string text = "Trash is empty";
+                        c.text((content.w - c.text_width(text, f.m.large())) / 2, top + f.m.u(60), text, f.m.large(), f.theme.text_dim);
+                        return;
+                    }
+                    const int rowH = f.m.u(96), gap = f.m.u(10);
+                    const int viewH = content.bottom() - top;
+                    const int focusTop = m_focus * (rowH + gap);
+                    if (focusTop < m_scroll) { m_scroll = focusTop; }
+                    if (focusTop + rowH > m_scroll + viewH) { m_scroll = focusTop + rowH - viewH; }
+                    m_scroll = std::max(0, m_scroll);
+                    const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
+                    c.push_clip({0, top, content.w, std::max(0, viewH)});
+                    for (size_t i = 0; i < m_games.size(); ++i)
+                    {
+                        const Rect r{pad, top + static_cast<int>(i) * (rowH + gap) - m_scroll, content.w - pad * 2 - f.m.u(16), rowH};
+                        if (r.bottom() < top || r.y > content.bottom()) { continue; }
+                        draw_card(f, r, static_cast<int>(i) == m_focus);
+                        f.hit(r, static_cast<int>(i));
+                        c.text(r.x + f.m.u(24), r.y + f.m.u(12), c.fit(m_games[i].name, f.m.large(), r.w - f.m.u(48)), f.m.large(), f.theme.text);
+                        c.text(r.x + f.m.u(24), r.y + f.m.u(12) + c.line_height(f.m.large()) + f.m.u(6), c.fit(detail(m_games[i], now), f.m.small(), r.w - f.m.u(48)), f.m.small(), f.theme.text_dim);
+                    }
+                    c.pop_clip();
+                }
+
+                void key(Ctx &ctx, Key k) override
+                {
+                    const int n = static_cast<int>(m_games.size());
+                    if (k == Key::Back) { ctx.nav.pop(); }
+                    else if (k == Key::Up) { m_focus = std::max(0, m_focus - 1); }
+                    else if (k == Key::Down) { m_focus = std::max(0, std::min(n - 1, m_focus + 1)); }
+                    else if (k == Key::Accept) { open(ctx, m_focus); }
+                }
+                void hit(Ctx &ctx, int id) override { m_focus = id; open(ctx, id); }
+                void scroll(Ctx &, int dy) override { m_scroll = std::max(0, m_scroll + dy * 40); }
+
+                void update(Ctx &ctx, float) override
+                {
+                    if (!m_shared) { if (!ctx.worker.busy()) { load(ctx); } return; }
+                    {
+                        std::lock_guard<std::mutex> lock(m_shared->mutex);
+                        if (m_loading && m_shared->finished)
+                        {
+                            m_loading = false;
+                            m_problem = m_shared->ok ? "" : m_shared->problem;
+                            m_games   = m_shared->games;
+                            m_focus   = std::max(0, std::min(m_focus, static_cast<int>(m_games.size()) - 1));
+                            ctx.model.dirty = true;
+                        }
+                        if (m_loading || !m_shared->stale) { return; }
+                    }
+                    if (!ctx.worker.busy()) { load(ctx); }   // restored or deleted from here: read the library again
+                }
+
+            private:
+                static std::string detail(const gss::carryover::TrashedGame &g, double now)
+                {
+                    return "Deleted " + ago_text(now, g.deleted_at) + "  -  settings kept until " + format_time(g.expires_at) + (g.emulators > 0 ? "  -  " + std::to_string(g.emulators) + (g.emulators == 1 ? " emulator" : " emulators") : "");
+                }
+
+                void open(Ctx &ctx, int index)
+                {
+                    if (index < 0 || index >= static_cast<int>(m_games.size())) { return; }
+                    const gss::carryover::TrashedGame game = m_games[static_cast<size_t>(index)];
+                    const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
+                    auto shared = m_shared;
+                    ctx.nav.push(make_choice_list(game.name, detail(game, now), {"Restore", "Delete permanently..."}, -1, [game, shared](Ctx &c, int what)
+                    {
+                        auto finished = [shared](Ctx &c2, bool ok, const std::string &problem, const std::string &message)
+                        {
+                            if (ok) { std::lock_guard<std::mutex> lock(shared->mutex); shared->stale = true; }
+                            c2.nav.push(make_message(ok ? "Done" : "That did not work", ok ? message : problem, ok ? Tone::Good : Tone::Bad));
+                        };
+                        if (what == 0)
+                        {
+                            c.nav.push(std::make_unique<WorkingScreen>("Restore", "Restoring " + game.name + "...",
+                                [game](Model &m, std::string &error) { return carryover_restore_game(m, game.id, error); },
+                                [finished, game](Ctx &c2, bool ok, const std::string &problem)
+                                {
+                                    finished(c2, ok, problem, game.name + " is back in the shared library with all its settings. To use it on this device, choose Add game on the Library screen.");
+                                }));
+                            return;
+                        }
+                        c.nav.push(make_dialog("Delete " + game.name + " permanently?", "It can't be restored any more: its settings are removed for every device. Its cloud saves and backups are kept.",
+                                               {{"Cancel", Tone::Neutral}, {"Delete permanently", Tone::Bad}},
+                                               [game, finished](Ctx &c2, int choice)
+                                               {
+                                                   if (choice != 1) { return; }
+                                                   c2.nav.push(std::make_unique<WorkingScreen>("Delete permanently", "Deleting " + game.name + "...",
+                                                       [game](Model &m, std::string &error) { return carryover_delete_game_forever(m, game.id, error); },
+                                                       [finished, game](Ctx &c3, bool ok, const std::string &problem)
+                                                       {
+                                                           finished(c3, ok, problem, game.name + " is deleted for good. Its cloud saves and backups are still on Drive.");
+                                                       }));
+                                               }, Tone::Warn, 0));
+                    }));
+                }
+
+                void load(Ctx &ctx)
+                {
+                    m_loading = true;
+                    if (!m_shared) { m_shared = std::make_shared<TrashShared>(); }
+                    {
+                        std::lock_guard<std::mutex> lock(m_shared->mutex);
+                        m_shared->finished = false; m_shared->stale = false;
+                    }
+                    Model *model = &ctx.model;
+                    auto shared = m_shared;
+                    ctx.worker.start([model, shared]()
+                    {
+                        std::vector<gss::carryover::TrashedGame> games;
+                        std::string problem;
+                        const bool ok = carryover_read_trash(*model, games, problem);
+                        std::lock_guard<std::mutex> lock(shared->mutex);
+                        shared->ok = ok; shared->problem = ok ? "" : "The trash could not be read right now. " + problem; shared->games = games; shared->finished = true;
+                    });
+                }
+
+                bool m_loading{false};
+                int m_focus{0}, m_scroll{0};
+                std::string m_problem;
+                std::vector<gss::carryover::TrashedGame> m_games;
+                std::shared_ptr<TrashShared> m_shared;
+        };
+
         class Versions : public Screen
         {
             public:
@@ -1086,4 +1307,9 @@ namespace gssui
     std::unique_ptr<Screen> make_play(const std::string &id) { return std::make_unique<SyncScreen>(id, true); }
     std::unique_ptr<Screen> make_versions(const std::string &id) { return std::make_unique<Versions>(id); }
     std::unique_ptr<Screen> make_devices() { return std::make_unique<DevicesScreen>(); }
+    std::unique_ptr<Screen> make_trash() { return std::make_unique<TrashScreen>(); }
+    std::unique_ptr<Screen> make_working(const std::string &title, const std::string &text, std::function<bool(Model &, std::string &)> job, std::function<void(Ctx &, bool, const std::string &)> done)
+    {
+        return std::make_unique<WorkingScreen>(title, text, std::move(job), std::move(done));
+    }
 } // namespace gssui
