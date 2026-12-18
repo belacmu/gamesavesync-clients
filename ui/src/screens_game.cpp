@@ -542,26 +542,35 @@ namespace gssui
                     }));
                 }
 
-                // Carryover's Delete game: the game goes to the trash on every device (its settings are kept for 30 days) and leaves this device's list. The saves on this device,
-                // and the cloud saves and backups, are not touched.
+                // Carryover's Delete game: the game goes to the trash on every device (its settings are kept for 30 days) and leaves this device's list; or, as its "Also delete its
+                // cloud saves and backups" tick, it is deleted for good with them. The saves on this device are not touched.
                 void delete_from_library(Ctx &ctx, const std::string &id, const std::string &name, const std::string &libraryId)
                 {
-                    ctx.nav.push(make_dialog("Delete game", "Move " + name + " to the trash on all devices? You can restore it from the Trash page in Settings. Cloud saves and backups are kept.",
-                                             {{"Cancel", Tone::Neutral}, {"Move to trash", Tone::Bad}},
-                                             [id, name, libraryId](Ctx &c, int choice)
-                                             {
-                                                 if (choice != 1) { return; }
-                                                 c.nav.push(make_working("Delete game", "Moving " + name + " to the trash...",
-                                                     [libraryId](Model &m, std::string &error) { return carryover_trash_game(m, libraryId, error); },
-                                                     [id, name](Ctx &c2, bool ok, const std::string &problem)
-                                                     {
-                                                         if (!ok) { c2.nav.push(make_message("That did not work", problem, Tone::Bad)); return; }
-                                                         c2.model.remove_game(id);
-                                                         c2.model.revision++;
-                                                         c2.nav.pop();   // the game's own page
-                                                         c2.nav.push(make_message("Moved to the trash", name + " is in the trash on all devices. Restore it from Settings > Trash within 30 days.", Tone::Good));
-                                                     }));
-                                             }, Tone::Warn, 0));
+                    ctx.nav.push(make_choice_list("Delete " + name, "Deleting changes the shared library, so it is gone from every device.",
+                        {"Move to the trash (restore it within 30 days; cloud saves and backups are kept)", "Delete it for good, with its cloud saves and backups"}, -1,
+                        [id, name, libraryId](Ctx &c, int what)
+                        {
+                            const bool forever = what == 1;
+                            c.nav.push(make_dialog(forever ? "Delete permanently" : "Delete game",
+                                forever ? "Delete " + name + " permanently on all devices, with its cloud saves and backups (for every emulator too)? It can't be restored."
+                                        : "Move " + name + " to the trash on all devices? You can restore it from the Trash page in Settings. Cloud saves and backups are kept.",
+                                {{"Cancel", Tone::Neutral}, {forever ? "Delete permanently" : "Move to trash", Tone::Bad}},
+                                [id, name, libraryId, forever](Ctx &c2, int choice)
+                                {
+                                    if (choice != 1) { return; }
+                                    c2.nav.push(make_working(forever ? "Delete permanently" : "Delete game", forever ? "Deleting " + name + "..." : "Moving " + name + " to the trash...",
+                                        [libraryId, forever](Model &m, std::string &error) { return forever ? carryover_delete_game_forever(m, libraryId, true, error) : carryover_trash_game(m, libraryId, error); },
+                                        [id, name, forever](Ctx &c3, bool ok, const std::string &problem)
+                                        {
+                                            if (!ok) { c3.nav.push(make_message("That did not work", problem, Tone::Bad)); return; }
+                                            c3.model.remove_game(id);
+                                            c3.model.revision++;
+                                            c3.nav.pop();   // the game's own page
+                                            c3.nav.push(make_message(forever ? "Deleted" : "Moved to the trash",
+                                                forever ? name + " is deleted for good, with its cloud saves and backups." : name + " is in the trash on all devices. Restore it from Settings > Trash within 30 days.", Tone::Good));
+                                        }));
+                                }, Tone::Warn, 0));
+                        }));
                 }
 
                 // Which cloud folder this game's saves on this device go to. Moving only changes where this device looks; nothing on Drive is deleted.

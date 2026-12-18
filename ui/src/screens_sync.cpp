@@ -899,8 +899,17 @@ namespace gssui
                 std::shared_ptr<WorkingShared> m_shared;
         };
 
-        // Carryover's Trash page: the games deleted from the shared library, restorable for 30 days with all their settings. Restoring and deleting for good change the
-        // shared library for every device. Emulators in the trash and the cloud saves of deleted games ("Leftover cloud saves") are not here yet (see PARITY.md).
+        std::string size_text(uint64_t bytes)
+        {
+            char buffer[32];
+            if (bytes < 1024) { std::snprintf(buffer, sizeof(buffer), "%llu bytes", static_cast<unsigned long long>(bytes)); }
+            else if (bytes < 1024 * 1024) { std::snprintf(buffer, sizeof(buffer), "%.1f KB", static_cast<double>(bytes) / 1024.0); }
+            else { std::snprintf(buffer, sizeof(buffer), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0)); }
+            return buffer;
+        }
+
+        // Carryover's Trash page: the games deleted from the shared library, restorable for 30 days with all their settings, and the "Leftover cloud saves": cloud
+        // folders no game uses. Restoring and deleting change the shared library (or Drive) for every device. Emulators in the trash are not here yet (see PARITY.md).
         struct TrashShared
         {
             std::mutex mutex;
@@ -909,6 +918,8 @@ namespace gssui
             bool stale{false};      // something changed from this screen: read it again
             std::string problem;
             std::vector<gss::carryover::TrashedGame> games;
+            std::vector<gss::carryover::Leftover> leftovers;
+            std::string leftoverProblem;
         };
 
         class TrashScreen : public Screen
@@ -918,7 +929,7 @@ namespace gssui
                 bool animated() const override { return m_loading; }
                 std::vector<Hint> hints(const Model &m) const override
                 {
-                    if (m_games.empty()) { return {hint(m, Key::Back, "Back")}; }
+                    if (selectable() == 0) { return {hint(m, Key::Back, "Back")}; }
                     return {hint(m, Key::Accept, "Choose"), hint(m, Key::Back, "Back")};
                 }
 
@@ -936,38 +947,52 @@ namespace gssui
                     if (!m_problem.empty()) { c.text_wrapped({pad, content.y + f.m.u(40), content.w - pad * 2, content.h}, m_problem, f.m.large(), f.theme.text); return; }
                     int top = content.y + f.m.u(14);
                     top += c.text_wrapped({pad, top, content.w - pad * 2, f.m.u(150)}, "Deleted games stay here for 30 days and can be restored with all their settings. Their saves and backups on Drive are not touched unless you delete them too.", f.m.body(), f.theme.text_dim, 4) + f.m.u(12);
-                    if (m_games.empty())
+                    if (m_entries.empty())
                     {
                         const std::string text = "Trash is empty";
                         c.text((content.w - c.text_width(text, f.m.large())) / 2, top + f.m.u(60), text, f.m.large(), f.theme.text_dim);
                         return;
                     }
-                    const int rowH = f.m.u(96), gap = f.m.u(10);
+                    const int rowH = f.m.u(96), gap = f.m.u(10), headH = f.m.u(50);
+                    auto height = [&](const Entry &e) { return (e.kind == Kind::Heading ? headH : rowH) + gap; };
                     const int viewH = content.bottom() - top;
-                    const int focusTop = m_focus * (rowH + gap);
+                    int focusTop = 0, y = 0;
+                    for (size_t i = 0; i < m_entries.size(); ++i)
+                    {
+                        if (static_cast<int>(i) == m_focus) { focusTop = y; }
+                        y += height(m_entries[i]);
+                    }
                     if (focusTop < m_scroll) { m_scroll = focusTop; }
                     if (focusTop + rowH > m_scroll + viewH) { m_scroll = focusTop + rowH - viewH; }
                     m_scroll = std::max(0, m_scroll);
                     const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
                     c.push_clip({0, top, content.w, std::max(0, viewH)});
-                    for (size_t i = 0; i < m_games.size(); ++i)
+                    y = top - m_scroll;
+                    for (size_t i = 0; i < m_entries.size(); ++i)
                     {
-                        const Rect r{pad, top + static_cast<int>(i) * (rowH + gap) - m_scroll, content.w - pad * 2 - f.m.u(16), rowH};
+                        const Entry &e = m_entries[i];
+                        const int h = e.kind == Kind::Heading ? headH : rowH;
+                        const Rect r{pad, y, content.w - pad * 2 - f.m.u(16), h};
+                        y += h + gap;
                         if (r.bottom() < top || r.y > content.bottom()) { continue; }
+                        if (e.kind == Kind::Heading)
+                        {
+                            c.text_wrapped({r.x, r.y + f.m.u(8), r.w, h}, e.title, f.m.large(), f.theme.text, 2);
+                            continue;
+                        }
                         draw_card(f, r, static_cast<int>(i) == m_focus);
                         f.hit(r, static_cast<int>(i));
-                        c.text(r.x + f.m.u(24), r.y + f.m.u(12), c.fit(m_games[i].name, f.m.large(), r.w - f.m.u(48)), f.m.large(), f.theme.text);
-                        c.text(r.x + f.m.u(24), r.y + f.m.u(12) + c.line_height(f.m.large()) + f.m.u(6), c.fit(detail(m_games[i], now), f.m.small(), r.w - f.m.u(48)), f.m.small(), f.theme.text_dim);
+                        c.text(r.x + f.m.u(24), r.y + f.m.u(12), c.fit(e.title, f.m.large(), r.w - f.m.u(48)), f.m.large(), f.theme.text);
+                        c.text(r.x + f.m.u(24), r.y + f.m.u(12) + c.line_height(f.m.large()) + f.m.u(6), c.fit(detail(e, now), f.m.small(), r.w - f.m.u(48)), f.m.small(), f.theme.text_dim);
                     }
                     c.pop_clip();
                 }
 
                 void key(Ctx &ctx, Key k) override
                 {
-                    const int n = static_cast<int>(m_games.size());
                     if (k == Key::Back) { ctx.nav.pop(); }
-                    else if (k == Key::Up) { m_focus = std::max(0, m_focus - 1); }
-                    else if (k == Key::Down) { m_focus = std::max(0, std::min(n - 1, m_focus + 1)); }
+                    else if (k == Key::Up) { step(-1); }
+                    else if (k == Key::Down) { step(1); }
                     else if (k == Key::Accept) { open(ctx, m_focus); }
                 }
                 void hit(Ctx &ctx, int id) override { m_focus = id; open(ctx, id); }
@@ -982,34 +1007,121 @@ namespace gssui
                         {
                             m_loading = false;
                             m_problem = m_shared->ok ? "" : m_shared->problem;
-                            m_games   = m_shared->games;
-                            m_focus   = std::max(0, std::min(m_focus, static_cast<int>(m_games.size()) - 1));
+                            build(m_shared->games, m_shared->leftovers, m_shared->leftoverProblem);
                             ctx.model.dirty = true;
                         }
                         if (m_loading || !m_shared->stale) { return; }
                     }
-                    if (!ctx.worker.busy()) { load(ctx); }   // restored or deleted from here: read the library again
+                    if (!ctx.worker.busy()) { load(ctx); }   // restored or deleted from here: read it again
                 }
 
             private:
-                static std::string detail(const gss::carryover::TrashedGame &g, double now)
+                enum class Kind { Heading, Game, Leftover, Note };
+                struct Entry
                 {
+                    Kind kind{Kind::Game};
+                    std::string title;
+                    gss::carryover::TrashedGame game;
+                    gss::carryover::Leftover leftover;
+                };
+
+                int selectable() const
+                {
+                    int n = 0;
+                    for (const Entry &e : m_entries) { if (e.kind == Kind::Game || e.kind == Kind::Leftover) { ++n; } }
+                    return n;
+                }
+
+                void step(int dir)
+                {
+                    int i = m_focus + dir;
+                    while (i >= 0 && i < static_cast<int>(m_entries.size()) && (m_entries[static_cast<size_t>(i)].kind == Kind::Heading || m_entries[static_cast<size_t>(i)].kind == Kind::Note)) { i += dir; }
+                    if (i >= 0 && i < static_cast<int>(m_entries.size())) { m_focus = i; }
+                }
+
+                void build(const std::vector<gss::carryover::TrashedGame> &games, const std::vector<gss::carryover::Leftover> &leftovers, const std::string &leftoverProblem)
+                {
+                    m_entries.clear();
+                    if (!games.empty() && (!leftovers.empty() || !leftoverProblem.empty())) { Entry h; h.kind = Kind::Heading; h.title = "Games"; m_entries.push_back(h); }
+                    for (const gss::carryover::TrashedGame &g : games) { Entry e; e.kind = Kind::Game; e.title = g.name; e.game = g; m_entries.push_back(e); }
+                    if (!leftovers.empty() || !leftoverProblem.empty())
+                    {
+                        Entry h;
+                        h.kind  = Kind::Heading;
+                        h.title = "Leftover cloud saves" + (leftovers.empty() ? std::string() : " (" + std::to_string(leftovers.size()) + ")");
+                        m_entries.push_back(h);
+                    }
+                    for (const gss::carryover::Leftover &l : leftovers)
+                    {
+                        Entry e;
+                        e.kind     = Kind::Leftover;
+                        e.leftover = l;
+                        e.title    = l.game_name.empty() ? "Unknown game" : l.game_name;
+                        if (!l.emulator_id.empty()) { e.title += "  -  " + (l.emulator_name.empty() ? std::string("Unknown emulator") : l.emulator_name); }
+                        m_entries.push_back(e);
+                    }
+                    if (!leftoverProblem.empty()) { Entry n; n.kind = Kind::Note; n.title = leftoverProblem; m_entries.push_back(n); }
+                    m_focus = std::max(0, std::min(m_focus, static_cast<int>(m_entries.size()) - 1));
+                    if (!m_entries.empty() && (m_entries[static_cast<size_t>(m_focus)].kind == Kind::Heading || m_entries[static_cast<size_t>(m_focus)].kind == Kind::Note)) { step(1); if (m_entries[static_cast<size_t>(m_focus)].kind == Kind::Heading || m_entries[static_cast<size_t>(m_focus)].kind == Kind::Note) { step(-1); } }
+                    // a note is drawn as a row of its own; there is nothing to choose in it
+                    for (Entry &e : m_entries) { if (e.kind == Kind::Note) { e.kind = Kind::Heading; } }
+                }
+
+                static std::string detail(const Entry &e, double now)
+                {
+                    if (e.kind == Kind::Leftover)
+                    {
+                        const gss::carryover::Leftover &l = e.leftover;
+                        return std::to_string(l.files) + (l.files == 1 ? " file, " : " files, ") + size_text(l.bytes) + (l.time > 0 ? "  -  last synced " + ago_text(now, l.time) : std::string()) + "  -  " + std::to_string(l.backups) + (l.backups == 1 ? " backup" : " backups");
+                    }
+                    const gss::carryover::TrashedGame &g = e.game;
                     return "Deleted " + ago_text(now, g.deleted_at) + "  -  settings kept until " + format_time(g.expires_at) + (g.emulators > 0 ? "  -  " + std::to_string(g.emulators) + (g.emulators == 1 ? " emulator" : " emulators") : "");
                 }
 
                 void open(Ctx &ctx, int index)
                 {
-                    if (index < 0 || index >= static_cast<int>(m_games.size())) { return; }
-                    const gss::carryover::TrashedGame game = m_games[static_cast<size_t>(index)];
+                    if (index < 0 || index >= static_cast<int>(m_entries.size())) { return; }
+                    const Entry entry = m_entries[static_cast<size_t>(index)];
+                    if (entry.kind != Kind::Game && entry.kind != Kind::Leftover) { return; }
                     const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
                     auto shared = m_shared;
-                    ctx.nav.push(make_choice_list(game.name, detail(game, now), {"Restore", "Delete permanently..."}, -1, [game, shared](Ctx &c, int what)
+                    // what came of it: the page is read again, and a message says what happened
+                    auto finished = [shared](Ctx &c2, bool ok, const std::string &problem, const std::string &message)
                     {
-                        auto finished = [shared](Ctx &c2, bool ok, const std::string &problem, const std::string &message)
+                        if (ok) { std::lock_guard<std::mutex> lock(shared->mutex); shared->stale = true; }
+                        c2.nav.push(make_message(ok ? "Done" : "That did not work", ok ? message : problem, ok ? Tone::Good : Tone::Bad));
+                    };
+                    if (entry.kind == Kind::Leftover)
+                    {
+                        const gss::carryover::Leftover l = entry.leftover;
+                        const std::string name = entry.title;
+                        ctx.nav.push(make_choice_list(name, detail(entry, now), {"Restore", "Delete..."}, -1, [l, name, finished](Ctx &c, int what)
                         {
-                            if (ok) { std::lock_guard<std::mutex> lock(shared->mutex); shared->stale = true; }
-                            c2.nav.push(make_message(ok ? "Done" : "That did not work", ok ? message : problem, ok ? Tone::Good : Tone::Bad));
-                        };
+                            if (what == 0)
+                            {
+                                c.nav.push(std::make_unique<WorkingScreen>("Restore", "Restoring " + name + "...",
+                                    [l](Model &m, std::string &error) { std::string gameId; return carryover_restore_leftover(m, l.key, gameId, error); },
+                                    [finished, name](Ctx &c2, bool ok, const std::string &problem)
+                                    {
+                                        finished(c2, ok, problem, name + " is back in the shared library. Its saves are still on Drive. To use it on this device, choose Add game on the Library screen and say where its saves are.");
+                                    }));
+                                return;
+                            }
+                            c.nav.push(make_dialog("Delete cloud saves", "Permanently delete the cloud saves and backups of " + name + "? This cannot be undone.",
+                                                   {{"Cancel", Tone::Neutral}, {"Delete", Tone::Bad}},
+                                                   [l, name, finished](Ctx &c2, int choice)
+                                                   {
+                                                       if (choice != 1) { return; }
+                                                       c2.nav.push(std::make_unique<WorkingScreen>("Delete cloud saves", "Deleting the cloud saves of " + name + "...",
+                                                           [l](Model &m, std::string &error) { return carryover_delete_leftover(m, l.key, error); },
+                                                           [finished, name](Ctx &c3, bool ok, const std::string &problem) { finished(c3, ok, problem, "The cloud saves and backups of " + name + " are deleted."); }));
+                                                   }, Tone::Warn, 0));
+                        }));
+                        return;
+                    }
+                    const gss::carryover::TrashedGame game = entry.game;
+                    ctx.nav.push(make_choice_list(game.name, detail(entry, now), {"Restore", "Delete permanently...", "Delete with its cloud saves and backups..."}, -1, [game, finished](Ctx &c, int what)
+                    {
                         if (what == 0)
                         {
                             c.nav.push(std::make_unique<WorkingScreen>("Restore", "Restoring " + game.name + "...",
@@ -1020,16 +1132,19 @@ namespace gssui
                                 }));
                             return;
                         }
-                        c.nav.push(make_dialog("Delete " + game.name + " permanently?", "It can't be restored any more: its settings are removed for every device. Its cloud saves and backups are kept.",
+                        const bool withSaves = what == 2;
+                        c.nav.push(make_dialog("Delete " + game.name + " permanently?",
+                                               withSaves ? "Delete " + game.name + " permanently together with its cloud saves and backups (for every emulator too)? This cannot be undone."
+                                                         : "It can't be restored any more: its settings are removed for every device. Its cloud saves and backups are kept, and are listed under Leftover cloud saves until you delete them.",
                                                {{"Cancel", Tone::Neutral}, {"Delete permanently", Tone::Bad}},
-                                               [game, finished](Ctx &c2, int choice)
+                                               [game, finished, withSaves](Ctx &c2, int choice)
                                                {
                                                    if (choice != 1) { return; }
                                                    c2.nav.push(std::make_unique<WorkingScreen>("Delete permanently", "Deleting " + game.name + "...",
-                                                       [game](Model &m, std::string &error) { return carryover_delete_game_forever(m, game.id, error); },
-                                                       [finished, game](Ctx &c3, bool ok, const std::string &problem)
+                                                       [game, withSaves](Model &m, std::string &error) { return carryover_delete_game_forever(m, game.id, withSaves, error); },
+                                                       [finished, game, withSaves](Ctx &c3, bool ok, const std::string &problem)
                                                        {
-                                                           finished(c3, ok, problem, game.name + " is deleted for good. Its cloud saves and backups are still on Drive.");
+                                                           finished(c3, ok, problem, game.name + (withSaves ? " is deleted for good, with its cloud saves and backups." : " is deleted for good. Its cloud saves and backups are still on Drive."));
                                                        }));
                                                }, Tone::Warn, 0));
                     }));
@@ -1048,17 +1163,20 @@ namespace gssui
                     ctx.worker.start([model, shared]()
                     {
                         std::vector<gss::carryover::TrashedGame> games;
-                        std::string problem;
+                        std::vector<gss::carryover::Leftover> leftovers;
+                        std::string problem, leftoverProblem;
                         const bool ok = carryover_read_trash(*model, games, problem);
+                        if (ok && !carryover_read_leftovers(*model, leftovers, leftoverProblem)) { leftoverProblem = "The leftover cloud saves could not be looked up right now. " + leftoverProblem; }
                         std::lock_guard<std::mutex> lock(shared->mutex);
-                        shared->ok = ok; shared->problem = ok ? "" : "The trash could not be read right now. " + problem; shared->games = games; shared->finished = true;
+                        shared->ok = ok; shared->problem = ok ? "" : "The trash could not be read right now. " + problem;
+                        shared->games = games; shared->leftovers = leftovers; shared->leftoverProblem = leftoverProblem; shared->finished = true;
                     });
                 }
 
                 bool m_loading{false};
                 int m_focus{0}, m_scroll{0};
                 std::string m_problem;
-                std::vector<gss::carryover::TrashedGame> m_games;
+                std::vector<Entry> m_entries;
                 std::shared_ptr<TrashShared> m_shared;
         };
 

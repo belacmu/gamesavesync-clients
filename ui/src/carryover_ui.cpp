@@ -541,9 +541,59 @@ namespace gssui
         return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.restore_game(libraryId, now, e); return e.empty(); }, error);
     }
 
-    bool carryover_delete_game_forever(Model &model, const std::string &libraryId, std::string &error)
+    bool carryover_delete_game_forever(Model &model, const std::string &libraryId, bool withSaves, std::string &error)
     {
+        if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
+        if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
+        if (withSaves)
+        {
+            std::string problem;
+            auto cloud = model.plat.cloud->open(problem);
+            if (!cloud) { error = problem; return false; }
+            gss::carryover::Library library;
+            std::vector<std::string> keys;
+            if (!gss::carryover::read_library(*cloud, library, error)) { return false; }
+            if (library.read_only()) { error = "The shared library is from a newer Carryover than this app understands, so it is left as it is."; return false; }
+            if (!gss::carryover::save_keys_of(*cloud, library, libraryId, keys, error)) { return false; }
+            if (!gss::carryover::purge_saves(*cloud, keys, error)) { return false; }
+        }
         return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.delete_game_forever(libraryId, now, e); return e.empty(); }, error);
+    }
+
+    bool carryover_read_leftovers(Model &model, std::vector<gss::carryover::Leftover> &out, std::string &error)
+    {
+        if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
+        if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
+        std::string problem;
+        auto cloud = model.plat.cloud->open(problem);
+        if (!cloud) { error = problem; return false; }
+        gss::carryover::Library library;
+        return gss::carryover::read_library(*cloud, library, error) && gss::carryover::list_leftovers(*cloud, library, out, error);
+    }
+
+    bool carryover_restore_leftover(Model &model, const std::string &key, std::string &gameId, std::string &error)
+    {
+        if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
+        if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
+        std::string problem;
+        auto cloud = model.plat.cloud->open(problem);
+        if (!cloud) { error = problem; return false; }
+        const gss::carryover::DeviceRef device{model.device_id(), model.device(), os_of(model)};
+        const std::string now = gss::carryover::format_time(model.plat.clock ? model.plat.clock->now() : 0);
+        return gss::carryover::update_library(*cloud, [&](gss::carryover::Library &library, std::string &e) { return gss::carryover::restore_leftover_saves(*cloud, library, device, key, now, gameId, e); }, error);
+    }
+
+    bool carryover_delete_leftover(Model &model, const std::string &key, std::string &error)
+    {
+        if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
+        if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
+        std::string problem;
+        auto cloud = model.plat.cloud->open(problem);
+        if (!cloud) { error = problem; return false; }
+        gss::carryover::Library library;
+        if (!gss::carryover::read_library(*cloud, library, error)) { return false; }
+        if (!gss::carryover::valid_save_key(key) || !library.is_leftover(key)) { error = "A game in the library uses these saves."; return false; }
+        return gss::carryover::purge_saves(*cloud, {key}, error);
     }
 
     bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error)

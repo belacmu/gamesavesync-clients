@@ -705,3 +705,113 @@ void test_carryover_trash()
     CHECK(!edge.expire_trash("2026-12-18T10:00:00.000Z", error) && edge.trash().size() == 1);
     CHECK(edge.expire_trash("2026-12-18T10:00:01.000Z", error) && edge.trash().empty());
 }
+
+// Cloud saves of games that are gone: Carryover's "Leftover cloud saves" and the deletion of a game's saves together with it.
+void test_carryover_leftovers()
+{
+    const std::string NOW = "2026-12-18T10:00:00.000Z";
+    const DeviceRef ME{"hh-1", "RG34XX SP", "linux"};
+    const char *LIVE = "11111111-1111-4111-8111-111111111111", *GONE = "22222222-2222-4222-8222-222222222222", *TRASHED = "33333333-3333-4333-8333-333333333333",
+               *UNKNOWN = "44444444-4444-4444-8444-444444444444", *EMU_GAME = "55555555-5555-4555-8555-555555555555";
+    const std::string text = std::string(R"({"version":2,"games":[
+      {"id":")") + LIVE + R"(","name":"Stardew Valley","slots":[{"key":"saves","label":"Saves"}],"devices":{"pc-1":{"deviceName":"Desktop","paths":{"saves":"/s"}}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-01T10:00:00Z",
+       "emulators":[{"emulatorId":"eden","slots":[{"key":"saves","label":"Saves"}]}]},
+      {"id":")" + GONE + R"(","name":"Hades","deleted":true,"deletedAt":"2026-10-01T10:00:00Z","devices":{},"createdAt":"2026-09-01T10:00:00Z","updatedAt":"2026-10-01T10:00:00Z"},
+      {"id":")" + TRASHED + R"(","name":"Celeste","slots":[{"key":"saves","label":"Saves"}],"deleted":true,"deletedAt":"2026-12-10T10:00:00Z","devices":{"pc-1":{"deviceName":"Desktop","paths":{"saves":"/c"}}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-12-10T10:00:00Z"},
+      {"id":")" + EMU_GAME + R"(","name":"Mario Kart","emulators":[{"emulatorId":"eden","slots":[{"key":"saves","label":"Saves"}]}],"devices":{"pc-1":{"deviceName":"Desktop","emulators":{"eden":{"paths":{"saves":"/e"}}}}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-01T10:00:00Z"}],
+     "emulators":[{"id":"eden","name":"Eden","devices":{"pc-1":{}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-01T10:00:00Z"},
+                  {"id":"old","name":"Old Emu","deleted":true,"deletedAt":"2026-12-10T10:00:00Z","devices":{"pc-1":{}},"createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-12-10T10:00:00Z"},
+                  {"id":"dead","name":"Dead Emu","deleted":true,"deletedAt":"2026-09-10T10:00:00Z","devices":{},"createdAt":"2026-08-01T10:00:00Z","updatedAt":"2026-09-10T10:00:00Z"}],
+     "devices":{"pc-1":{"name":"Desktop","platform":"linux"}}})";
+    Library library;
+    std::string error;
+    CHECK(Library::parse(text, library, error));
+
+    MemoryFiles disk;
+    disk.roots.insert("/cloud");
+    FolderCloud cloud(disk, "/cloud");
+    auto manifest = [&](const std::string &key, const std::string &slot, const std::string &time)
+    {
+        Manifest m;
+        m.revision = "r"; m.device = "pc-1"; m.device_name = "Desktop"; m.time = time;
+        m.files[slot + "/a.sav"] = FileInfo{10, std::string(64, 'a'), time, 0};
+        m.files[slot + "/b.sav"] = FileInfo{5, std::string(64, 'b'), time, 0};
+        disk.put("/cloud", "games/" + key + "/manifest.json", write_manifest(m));
+        disk.put("/cloud", "games/" + key + "/current/" + slot + "/a.sav", "0123456789");
+    };
+    manifest(LIVE, "saves", "2026-12-01T10:00:00Z");
+    manifest(std::string(LIVE) + ".eden", "saves", "2026-12-01T10:00:00Z");
+    manifest(GONE, "saves", "2026-11-20T10:00:00Z");
+    disk.put("/cloud", std::string("games/") + GONE + "/backups/2026-11-20T10-00-00Z_pc-1_cloud.zip", "zip");
+    disk.put("/cloud", std::string("games/") + GONE + "/backups/2026-11-19T10-00-00Z_pc-1_cloud.zip", "zip");
+    manifest(TRASHED, "saves", "2026-12-09T10:00:00Z");                     // in the trash: needed for a restore, so not a leftover
+    disk.put("/cloud", std::string("games/") + UNKNOWN + "/current/Profiles/p.sav", "x");   // no manifest, a game the library never heard of
+    manifest(std::string(EMU_GAME) + ".eden", "saves", "2026-12-05T10:00:00Z");
+    manifest(std::string(EMU_GAME) + ".gone", "saves", "2026-12-06T10:00:00Z");   // an emulator profile the game no longer has
+    manifest(std::string(EMU_GAME) + ".old", "saves", "2026-12-07T10:00:00Z");    // ... whose emulator is in the trash
+    manifest(std::string(EMU_GAME) + ".dead", "saves", "2026-12-08T10:00:00Z");   // ... whose emulator is gone for good
+    manifest(EMU_GAME, "saves", "2026-12-04T10:00:00Z");                    // an emulator-only game has no folder of its own: a leftover
+
+    // which folders are leftovers, and what is known about each
+    CHECK(!library.is_leftover(LIVE) && !library.is_leftover(std::string(LIVE) + ".eden") && !library.is_leftover(TRASHED) && !library.is_leftover(std::string(EMU_GAME) + ".eden"));
+    CHECK(library.is_leftover(GONE) && library.is_leftover(UNKNOWN) && library.is_leftover(std::string(EMU_GAME) + ".gone") && library.is_leftover(EMU_GAME));
+    std::vector<Leftover> leftovers;
+    CHECK(list_leftovers(cloud, library, leftovers, error));
+    std::vector<std::string> keys;
+    for (const Leftover &l : leftovers) { keys.push_back(l.key); }
+    CHECK_EQ(leftovers.size(), static_cast<size_t>(6));
+    CHECK_EQ(keys[0], std::string(EMU_GAME) + ".dead");                    // newest sync first
+    CHECK_EQ(keys.back(), std::string(UNKNOWN));                           // no manifest: unknown time, last
+    for (const Leftover &l : leftovers)
+    {
+        if (l.key == GONE)
+        {
+            CHECK(l.game_name == "Hades" && l.emulator_id.empty() && l.slots == std::vector<std::string>{"saves"} && l.files == 2 && l.bytes == 15 && l.backups == 2);
+            CHECK_EQ(static_cast<long long>(l.time), static_cast<long long>(parse_time("2026-11-20T10:00:00Z")));
+        }
+        if (l.key == std::string(EMU_GAME) + ".gone") { CHECK(l.game_name == "Mario Kart" && l.emulator_id == "gone" && l.emulator_name.empty()); }
+        if (l.key == std::string(EMU_GAME) + ".old") { CHECK(l.emulator_name == "Old Emu"); }
+        if (l.key == UNKNOWN) { CHECK(l.game_name.empty() && l.slots == std::vector<std::string>{"Profiles"} && l.files == 0); }
+    }
+
+    // every folder a game's saves are in: its own, its emulators', and any found by listing
+    std::vector<std::string> all;
+    CHECK(save_keys_of(cloud, library, EMU_GAME, all, error));
+    CHECK_EQ(all.size(), static_cast<size_t>(5));                         // bare, .eden, .gone, .old, .dead
+    CHECK(save_keys_of(cloud, library, LIVE, all, error) && all == (std::vector<std::string>{LIVE, std::string(LIVE) + ".eden"}));
+    CHECK(!valid_save_key("") && !valid_save_key("..") && !valid_save_key("a/b") && !valid_save_key("a\\b") && valid_save_key(std::string(LIVE) + ".eden"));
+    CHECK(!purge_saves(cloud, {"../x"}, error) && !error.empty());
+    error.clear();
+
+    // restore: a game the library forgot comes back under its old id with the slots found in the cloud; this device has an entry and no folder yet
+    std::string id;
+    CHECK(restore_leftover_saves(cloud, library, ME, UNKNOWN, NOW, id, error) && id == UNKNOWN);
+    GameInfo restored;
+    CHECK(library.game(UNKNOWN, restored) && restored.name.rfind("Recovered game 44444444", 0) == 0 && restored.slots.size() == 1 && restored.slots[0].key == "Profiles");
+    CHECK(library.set_up_on(UNKNOWN, "hh-1") == false && library.device_paths(UNKNOWN, "hh-1", "").empty());
+    CHECK(!library.is_leftover(UNKNOWN));
+    CHECK(!restore_leftover_saves(cloud, library, ME, UNKNOWN, NOW, id, error) && error.find("uses these saves") != std::string::npos);   // not any more
+    error.clear();
+    // a game deleted for good comes back under its name; its tombstone is no longer deleted
+    CHECK(restore_leftover_saves(cloud, library, ME, GONE, NOW, id, error) && library.game(GONE, restored) && restored.name == "Hades" && !restored.deleted && restored.slots.size() == 1);
+    // an emulator profile is added to the game again; an emulator in the trash comes back with it; one gone for good cannot
+    CHECK(restore_leftover_saves(cloud, library, ME, std::string(EMU_GAME) + ".gone", NOW, id, error) == false && error.find("no longer exists") != std::string::npos);
+    error.clear();
+    CHECK(restore_leftover_saves(cloud, library, ME, std::string(EMU_GAME) + ".old", NOW, id, error) && id == EMU_GAME);
+    EmulatorInfo emulator;
+    CHECK(library.emulator_by_id("old", emulator) && emulator.name == "Old Emu");
+    CHECK(!library.is_leftover(std::string(EMU_GAME) + ".old"));
+    CHECK(!restore_leftover_saves(cloud, library, ME, std::string(EMU_GAME) + ".dead", NOW, id, error) && error.find("deleted for good") != std::string::npos);
+    error.clear();
+    // a folder that was deleted from another device since the list was read must not make an empty game
+    disk.data.erase("/cloud/games/" + std::string(EMU_GAME) + "/manifest.json");
+    disk.data.erase("/cloud/games/" + std::string(EMU_GAME) + "/current/saves/a.sav");
+    CHECK(!restore_leftover_saves(cloud, library, ME, EMU_GAME, NOW, id, error) && error.find("no longer exist") != std::string::npos);
+    error.clear();
+
+    // purge: the folders are gone; the others stay
+    CHECK(purge_saves(cloud, {std::string(EMU_GAME) + ".gone", std::string(EMU_GAME) + ".dead"}, error));
+    CHECK(disk.data.count("/cloud/games/" + std::string(EMU_GAME) + ".gone/manifest.json") == 0 && disk.data.count("/cloud/games/" + std::string(EMU_GAME) + ".dead/current/saves/a.sav") == 0);
+    CHECK(disk.data.count("/cloud/games/" + std::string(LIVE) + "/manifest.json") == 1);
+    CHECK(purge_saves(cloud, {std::string(EMU_GAME) + ".gone"}, error));   // already gone: still fine
+}

@@ -119,6 +119,19 @@ namespace gss::carryover
         int emulators{0};        // how many emulator profiles it keeps
     };
 
+    /// A cloud save folder (games/<key>) that no game in the library uses: the game was deleted for good, or the emulator was removed from it. Carryover's "Leftover cloud saves".
+    struct Leftover
+    {
+        std::string key;             // the folder name: the game's id, or "<game id>.<emulator id>"
+        std::string game_id, game_name;          // the name is "" when the library does not know the game
+        std::string emulator_id, emulator_name;  // "" for the game's own saves
+        std::vector<std::string> slots;
+        int files{0};
+        uint64_t bytes{0};
+        double time{0};              // of the last sync, 0 if unknown
+        int backups{0};
+    };
+
     class Library
     {
         public:
@@ -186,6 +199,17 @@ namespace gss::carryover
             /// Removes the settings of the games that have been in the trash longer than TRASH_SECONDS. True if there was any.
             bool expire_trash(const std::string &now, std::string &error);
 
+            // ---- cloud saves of games that are gone ----
+            /// True when no game in the library uses the cloud folder `key`. The folders of a game in the trash are not leftovers: restoring the game needs them.
+            bool is_leftover(const std::string &key) const;
+            /// The cloud folders a game's saves are in: its own and one per emulator profile.
+            std::vector<std::string> own_save_keys(const std::string &gameId) const;
+            /// The names the library has for a folder's game and emulator, "" for what it does not know (a deleted-for-good game keeps its name).
+            void names_for_key(const std::string &key, std::string &gameName, std::string &emulatorName) const;
+            /// Puts a leftover folder back in the library: the game is made again under its old id (or taken out of the trash) with the slots found in the cloud, or the
+            /// emulator's profile is added to the game again. This device gets an entry with no folder yet. An emulator that is gone cannot come back this way.
+            bool restore_leftover(const std::string &key, const std::vector<SlotInfo> &slots, const DeviceRef &device, const std::string &now, std::string &gameId, std::string &error);
+
         private:
             Json *game_node(const std::string &id);
             const Json *game_node(const std::string &id) const;
@@ -241,6 +265,18 @@ namespace gss::carryover
 
     /// Registers a game for this device in the cloud's library.json (found or created) and says which cloud folder, slot and filters to use.
     bool bind_game(Cloud &cloud, const BindRequest &request, Registration &out, std::string &error);
+
+    /// A folder name that is safe to address as games/<key>.
+    bool valid_save_key(const std::string &key);
+    /// Every cloud folder a game's saves are in: its own, one per emulator profile, and any other games/<id>.<emulator> folder found by listing (an emulator that was
+    /// removed from the game earlier). False, with the reason, when the cloud cannot be listed.
+    bool save_keys_of(Cloud &cloud, const Library &library, const std::string &gameId, std::vector<std::string> &keys, std::string &error);
+    /// Deletes the cloud folders (saves, backups, lock). False, with the reason, at the first one that cannot be removed; it can be repeated.
+    bool purge_saves(Cloud &cloud, const std::vector<std::string> &keys, std::string &error);
+    /// The cloud save folders no game uses, newest sync first.
+    bool list_leftovers(Cloud &cloud, const Library &library, std::vector<Leftover> &out, std::string &error);
+    /// Restore a leftover (see Library::restore_leftover): checks the folder is still there and reads its slots first. For use inside update_library.
+    bool restore_leftover_saves(Cloud &cloud, Library &library, const DeviceRef &device, const std::string &key, const std::string &now, std::string &gameId, std::string &error);
 
     /// Reads library.json from the cloud, lets `edit` change it, and writes it back only if it changed. If another device wrote in between, it starts again
     /// from what they wrote (a few times), so their change is kept.

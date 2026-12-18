@@ -71,7 +71,15 @@ namespace gssui
     /// every device sees it: a deleted game goes to the trash with all its settings and stays restorable for 30 days; saves and backups on Drive are not touched.
     bool carryover_trash_game(Model &model, const std::string &libraryId, std::string &error);
     bool carryover_restore_game(Model &model, const std::string &libraryId, std::string &error);
-    bool carryover_delete_game_forever(Model &model, const std::string &libraryId, std::string &error);
+    /// Deletes a game for good (live or from the trash). With `withSaves` its cloud saves and backups go first: the folder of the game and of every emulator it has or
+    /// had; without, they stay and are listed as leftovers. Nothing is changed in the library if a cloud folder cannot be deleted.
+    bool carryover_delete_game_forever(Model &model, const std::string &libraryId, bool withSaves, std::string &error);
+    /// The cloud save folders no game in the library uses, newest sync first.
+    bool carryover_read_leftovers(Model &model, std::vector<gss::carryover::Leftover> &out, std::string &error);
+    /// Puts a leftover back in the library (the game made again under its id with the slots found in the cloud, or the emulator added to the game again). `gameId` says which.
+    bool carryover_restore_leftover(Model &model, const std::string &key, std::string &gameId, std::string &error);
+    /// Permanently deletes the saves and backups in a leftover folder; refuses one a game uses.
+    bool carryover_delete_leftover(Model &model, const std::string &key, std::string &error);
     /// What is in the trash, newest first. Games that have been there longer than 30 days lose their settings first, as Carryover does when its Trash page opens.
     bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error);
 

@@ -414,6 +414,198 @@ namespace gss::carryover
         return changed;
     }
 
+    // ---- cloud saves of games that are gone --------------------------------------------------------------------------------------------
+
+    namespace
+    {
+        // "<game id>" or "<game id>.<emulator id>" (a game id is a UUID, so it has no dot).
+        void split_key(const std::string &key, std::string &gameId, std::string &emulatorId)
+        {
+            const size_t dot = key.find('.');
+            gameId     = key.substr(0, dot);
+            emulatorId = dot == std::string::npos ? std::string() : key.substr(dot + 1);
+        }
+    } // namespace
+
+    bool valid_save_key(const std::string &key) { return !key.empty() && key != "." && key != ".." && key.find_first_of("/\\") == std::string::npos; }
+
+    bool Library::is_leftover(const std::string &key) const
+    {
+        std::string gameId, emulatorId;
+        split_key(key, gameId, emulatorId);
+        const Json *node = game_node(gameId);
+        if (!node) { return true; }
+        if (node->get("deleted").boolean(false)) { return settings_gone(*node); }
+        if (emulatorId.empty()) { return node->get("slots").items().empty(); }   // only a game with slots of its own syncs its bare-id folder
+        for (const Json &profile : node->get("emulators").items()) { if (profile.get("emulatorId").str() == emulatorId) { return false; } }
+        return true;
+    }
+
+    std::vector<std::string> Library::own_save_keys(const std::string &gameId) const
+    {
+        std::vector<std::string> keys{gameId};
+        if (const Json *node = game_node(gameId))
+        {
+            for (const Json &profile : node->get("emulators").items()) { keys.push_back(gameId + "." + profile.get("emulatorId").str()); }
+        }
+        return keys;
+    }
+
+    void Library::names_for_key(const std::string &key, std::string &gameName, std::string &emulatorName) const
+    {
+        std::string gameId, emulatorId;
+        split_key(key, gameId, emulatorId);
+        gameName.clear();
+        emulatorName.clear();
+        if (const Json *node = game_node(gameId)) { gameName = node->get("name").str(); }
+        for (const Json &emulator : m_doc.get("emulators").items()) { if (!emulatorId.empty() && emulator.get("id").str() == emulatorId) { emulatorName = emulator.get("name").str(); } }
+    }
+
+    bool Library::restore_leftover(const std::string &key, const std::vector<SlotInfo> &slots, const DeviceRef &device, const std::string &now, std::string &gameId, std::string &error)
+    {
+        if (!valid_save_key(key)) { error = "that is not a cloud save folder"; return false; }
+        if (!is_leftover(key)) { error = "a game in the library uses these saves"; return false; }
+        std::string emulatorId;
+        split_key(key, gameId, emulatorId);
+        if (!emulatorId.empty())
+        {
+            Json *emulator = nullptr;
+            for (Json &candidate : m_doc.member("emulators").elements()) { if (candidate.get("id").str() == emulatorId) { emulator = &candidate; } }
+            if (!emulator) { error = "the emulator of these saves no longer exists: create it again and add it to the game"; return false; }
+            if (emulator->get("deleted").boolean(false))
+            {
+                // In the trash it comes back with the game (Carryover restores it too); with its settings gone it cannot.
+                if (emulator->get("devices").members().empty()) { error = "the emulator " + emulator->get("name").str() + " was deleted for good: create it again and add it to the game"; return false; }
+                emulator->remove("deleted");
+                emulator->remove("deletedAt");
+                emulator->set("updatedAt", now);
+            }
+        }
+        Json *node = game_node(gameId);
+        if (!node)
+        {
+            Json game = Json::object();
+            game.set("id", gameId).set("name", "Recovered game " + gameId.substr(0, 8)).set("devices", Json::object()).set("createdAt", now).set("updatedAt", now);
+            m_doc.member("games").elements().push_back(game);
+            node = game_node(gameId);
+        }
+        if (node->get("name").str().empty()) { node->set("name", "Recovered game " + gameId.substr(0, 8)); }
+        node->remove("deleted");
+        node->remove("deletedAt");
+        if (emulatorId.empty())
+        {
+            if (node->get("slots").items().empty()) { node->set("slots", slots_json(slots)); }
+        }
+        else
+        {
+            bool has = false;
+            for (const Json &profile : node->get("emulators").items()) { if (profile.get("emulatorId").str() == emulatorId) { has = true; } }
+            if (!has)
+            {
+                Json profile = Json::object();
+                profile.set("emulatorId", emulatorId).set("slots", slots_json(slots));
+                node->member("emulators").elements().push_back(profile);
+            }
+        }
+        if (!node->get("devices").get(device.id).is_object())
+        {
+            Json entry = Json::object();
+            entry.set("deviceName", device.name).set("paths", Json::object()).set("updatedAt", now);
+            node->member("devices").member(device.id) = entry;
+        }
+        node->set("updatedAt", now);
+        return true;
+    }
+
+    bool save_keys_of(Cloud &cloud, const Library &library, const std::string &gameId, std::vector<std::string> &keys, std::string &error)
+    {
+        std::set<std::string> found;
+        for (const std::string &key : library.own_save_keys(gameId)) { found.insert(key); }
+        std::vector<CloudEntry> entries;
+        const Result listed = cloud.list("games", entries);
+        if (listed == Result::Error) { error = "the cloud's saves could not be listed"; return false; }
+        for (const CloudEntry &entry : entries)
+        {
+            std::string id, emulatorId;
+            split_key(entry.name, id, emulatorId);
+            if (entry.is_dir && id == gameId) { found.insert(entry.name); }
+        }
+        keys.assign(found.begin(), found.end());
+        return true;
+    }
+
+    bool purge_saves(Cloud &cloud, const std::vector<std::string> &keys, std::string &error)
+    {
+        for (const std::string &key : keys) { if (!valid_save_key(key)) { error = "\"" + key + "\" is not a cloud save folder"; return false; } }
+        for (const std::string &key : keys)
+        {
+            if (!cloud.remove("games/" + key)) { error = "the cloud saves of " + key + " could not be deleted"; return false; }
+        }
+        return true;
+    }
+
+    namespace
+    {
+        // The slots a cloud folder has files for: from its manifest or, when that is missing, from the folders under current/.
+        std::vector<SlotInfo> cloud_slots(Cloud &cloud, const std::string &key, Manifest *manifestOut = nullptr)
+        {
+            std::set<std::string> names;
+            std::string text;
+            Manifest manifest;
+            if (cloud.read("games/" + key + "/manifest.json", text) == Result::Ok && parse_manifest(text, manifest))
+            {
+                if (manifestOut) { *manifestOut = manifest; }
+                for (const auto &[file, info] : manifest.files) { const size_t slash = file.find('/'); if (slash != std::string::npos) { names.insert(file.substr(0, slash)); } }
+            }
+            if (names.empty())
+            {
+                std::vector<CloudEntry> entries;
+                if (cloud.list("games/" + key + "/current", entries) == Result::Ok) { for (const CloudEntry &entry : entries) { if (entry.is_dir) { names.insert(entry.name); } } }
+            }
+            std::vector<SlotInfo> slots;
+            for (const std::string &name : names) { if (valid_slot_key(name)) { slots.push_back(SlotInfo{name, name, {}, {}}); } }
+            return slots;
+        }
+    } // namespace
+
+    bool list_leftovers(Cloud &cloud, const Library &library, std::vector<Leftover> &out, std::string &error)
+    {
+        out.clear();
+        std::vector<CloudEntry> entries;
+        const Result listed = cloud.list("games", entries);
+        if (listed == Result::Error) { error = "the cloud's saves could not be listed"; return false; }
+        for (const CloudEntry &entry : entries)
+        {
+            if (!entry.is_dir || !valid_save_key(entry.name) || !library.is_leftover(entry.name)) { continue; }
+            Leftover leftover;
+            leftover.key = entry.name;
+            split_key(entry.name, leftover.game_id, leftover.emulator_id);
+            library.names_for_key(entry.name, leftover.game_name, leftover.emulator_name);
+            Manifest manifest;
+            for (const SlotInfo &slot : cloud_slots(cloud, entry.name, &manifest)) { leftover.slots.push_back(slot.key); }
+            for (const auto &[file, info] : manifest.files) { ++leftover.files; leftover.bytes += info.size; }
+            leftover.time = manifest.time.empty() ? 0 : parse_time(manifest.time);
+            std::vector<CloudEntry> backups;
+            if (cloud.list("games/" + entry.name + "/backups", backups) == Result::Ok) { leftover.backups = static_cast<int>(backups.size()); }
+            out.push_back(std::move(leftover));
+        }
+        std::stable_sort(out.begin(), out.end(), [](const Leftover &a, const Leftover &b) { return a.time > b.time; });
+        return true;
+    }
+
+    bool restore_leftover_saves(Cloud &cloud, Library &library, const DeviceRef &device, const std::string &key, const std::string &now, std::string &gameId, std::string &error)
+    {
+        if (!valid_save_key(key)) { error = "that is not a cloud save folder"; return false; }
+        if (!library.is_leftover(key)) { error = "a game in the library uses these saves"; return false; }
+        // A stale list (the folder was deleted from another device) must not make an empty game.
+        std::vector<CloudEntry> entries;
+        if (cloud.list("games", entries) == Result::Error) { error = "the cloud's saves could not be listed"; return false; }
+        bool there = false;
+        for (const CloudEntry &entry : entries) { if (entry.is_dir && entry.name == key) { there = true; } }
+        if (!there) { error = "these cloud saves no longer exist"; return false; }
+        return library.restore_leftover(key, cloud_slots(cloud, key), device, now, gameId, error);
+    }
+
     bool Library::register_device(const DeviceRef &device, const std::string &now, std::string &error)
     {
         if (device.id.empty() || device.name.empty()) { error = "the device needs an id and a name"; return false; }

@@ -147,6 +147,39 @@ int main(int argc, char **argv)
         std::printf("OK=%d CHANGED=%d MSG=%s\n", ok ? 1 : 0, changed ? 1 : 0, error.c_str());
         return 0;
     }
+    // leftovers: the cloud folders no game in library.json uses. save-keys <game id>: every folder that game's saves are in. Both as KEYS=a,b,c.
+    if (command == "leftovers" || command == "save-keys")
+    {
+        carryover::Library library;
+        std::string error, keys;
+        if (!carryover::read_library(cloud, library, error)) { std::printf("OK=0 MSG=%s\n", error.c_str()); return 0; }
+        if (command == "leftovers")
+        {
+            std::vector<carryover::Leftover> list;
+            if (!carryover::list_leftovers(cloud, library, list, error)) { std::printf("OK=0 MSG=%s\n", error.c_str()); return 0; }
+            for (const carryover::Leftover &l : list) { keys += (keys.empty() ? "" : ",") + l.key; }
+        }
+        else
+        {
+            if (argc < 9) { return 2; }
+            std::vector<std::string> list;
+            if (!carryover::save_keys_of(cloud, library, argv[8], list, error)) { std::printf("OK=0 MSG=%s\n", error.c_str()); return 0; }
+            for (const std::string &k : list) { keys += (keys.empty() ? "" : ",") + k; }
+        }
+        std::printf("OK=1 KEYS=%s\n", keys.c_str());
+        return 0;
+    }
+    // restore-leftover <key>: puts a leftover folder back in the library as this device
+    if (command == "restore-leftover")
+    {
+        if (argc < 9) { return 2; }
+        std::string error, gameId;
+        const carryover::DeviceRef device{deviceId, deviceName, "linux"};
+        const std::string now = carryover::format_time(clock.now());
+        const bool ok = carryover::update_library(cloud, [&](carryover::Library &library, std::string &e) { return carryover::restore_leftover_saves(cloud, library, device, argv[8], now, gameId, e); }, error);
+        std::printf("OK=%d GAME=%s MSG=%s\n", ok ? 1 : 0, gameId.c_str(), error.c_str());
+        return 0;
+    }
     if (command == "lock") { std::printf("ACTION=none OK=%d LOCKED=0 LOCKNAME= MSG=lock\n", syncer.acquire_lock(game) ? 1 : 0); return 0; }
     if (command == "unlock") { std::printf("ACTION=none OK=%d LOCKED=0 LOCKNAME= MSG=unlock\n", syncer.release_lock(game) ? 1 : 0); return 0; }
 

@@ -1417,6 +1417,8 @@ int main()
         check(d.app->screen_depth() == 3, "More opens its list");
         d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);   // Where its saves go, Stop syncing, Delete from library...
         d.pump([&]() { return false; }, 300);
+        d.press(Key::Accept);                                        // Move to the trash (the other choice is deleting it for good, with its cloud saves)
+        d.pump([&]() { return false; }, 300);
         check(d.app->screen_title() == "Delete game", "Delete from library asks first");
         d.press(Key::Accept);                                        // Cancel
         d.pump([&]() { return false; }, 300);
@@ -1425,6 +1427,8 @@ int main()
         d.press(Key::Accept);                                        // More (the cursor is still on it)
         d.pump([&]() { return false; }, 300);
         d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Accept);                                        // Move to the trash
         d.pump([&]() { return false; }, 300);
         d.press(Key::Right); d.press(Key::Accept);                   // Move to trash
         d.pump([&]() { return game_node().get("deleted").boolean(false); }, 6000);
@@ -1494,6 +1498,62 @@ int main()
         while (d.app->screen_depth() > 1) { d.press(Key::Back); }
         to_trash_page();
         check(trash_rows() == 0, "a game that has been in the trash for over 30 days is stripped of its settings when the Trash opens");
+
+        // Leftover cloud saves: the folder of the game deleted for good is still on Drive, and is listed
+        auto folder_exists = [&](const std::string &key) { const std::string prefix = "/cloud/games/" + key + "/"; for (const auto &entry : cloud.data) { if (entry.first.compare(0, prefix.size(), prefix) == 0) { return true; } } return false; };
+        const std::string gameKey = game_node().get("id").str();
+        check(folder_exists(gameKey), "(setup) the deleted game's saves are still on Drive");
+        d.press(Key::Accept);                                        // its row under "Leftover cloud saves"
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_depth() == 3, "a leftover offers Restore and Delete");
+        d.press(Key::Accept);                                        // Restore
+        d.pump([&]() { return !game_node().get("deleted").boolean(false); }, 6000);
+        check(!game_node().get("deleted").boolean(false) && !game_node().get("slots").items().empty(), "Restore makes the game again, under its id, with the slots found on Drive");
+        check(game_node().get("id").str() == gameKey && folder_exists(gameKey), "and the saves on Drive are untouched");
+        d.pump([&]() { return d.app->screen_title() == "Done"; }, 3000);
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 1500);
+        // Delete permanently, with its cloud saves: from the trash
+        {
+            gss::Json lib = library();
+            gss::Json node = lib.get("games").items()[0];
+            node.set("deleted", true).set("deletedAt", "2023-11-10T10:00:00.000Z");
+            gss::Json games = gss::Json::array();
+            games.push(node);
+            lib.set("games", games);
+            cloud.put("/cloud", "library.json", lib.dump(true));
+        }
+        d.press(Key::Back);
+        to_trash_page();
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);   // Delete with its cloud saves and backups...
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Right); d.press(Key::Accept);
+        d.pump([&]() { return !folder_exists(gameKey); }, 6000);
+        check(!folder_exists(gameKey), "deleting with its cloud saves removes the game's folder on Drive");
+        check(game_node().get("deleted").boolean(false) && game_node().get("devices").members().empty() && !game_node().get("name").str().empty(), "and the game is a bare tombstone");
+        d.pump([&]() { return d.app->screen_title() == "Done"; }, 3000);
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 1500);
+        // a folder no game uses: it can be deleted from the list
+        cloud.put("/cloud", "games/stranger/current/saves/x.sav", "x");
+        d.press(Key::Back);
+        to_trash_page();
+        check(d.app->screen_depth() == 2 && folder_exists("stranger"), "(setup) a folder that no game uses is listed");
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Down); d.press(Key::Accept);                    // Delete...
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Accept);                                        // Cancel
+        check(folder_exists("stranger"), "Cancel deletes nothing");
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Down); d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Right); d.press(Key::Accept);
+        d.pump([&]() { return !folder_exists("stranger"); }, 6000);
+        check(!folder_exists("stranger"), "Delete removes its saves and backups from Drive");
         while (d.app->screen_depth() > 1) { d.press(Key::Back); }
     }
 
