@@ -57,7 +57,7 @@ status=0
 # Fresh fixture cases from that version's engine, read by our core (fixtures/README.md)
 if [ $status = 0 ]; then
   cp fixtures/generate_fixtures_test.go "$WORK/src/internal/cloudsync/syncer/"
-  ( cd "$WORK/src" && GSS_FIXTURE_OUT="$WORK/fixtures" go test -count=1 ./internal/cloudsync/syncer -run TestGenerateFixtures ) && ( cd core && GSS_FIXTURE_DIR="$WORK/fixtures" make test 2>&1 | grep -E "FAIL|shared fixtures|checks," ) || status=1
+  ( cd "$WORK/src" && GSS_FIXTURE_OUT="$WORK/fixtures" go test -count=1 ./internal/cloudsync/syncer -run TestGenerateFixtures ) && ( cd core && GSS_FIXTURE_DIR="$WORK/fixtures" make test > "$WORK/fixtures-run.txt" 2>&1; grep -E "FAIL|shared fixtures|checks," "$WORK/fixtures-run.txt"; grep -q " 0 failed" "$WORK/fixtures-run.txt" || { echo "the core tests against those fixtures did not finish cleanly; the end of their output:"; tail -30 "$WORK/fixtures-run.txt"; false; } ) || status=1
 fi
 git -C "$DIR" worktree remove --force "$WORK/src" 2>/dev/null || true
 if [ $status = 0 ]; then echo "== PASS: our port agrees with $REF. Update PIN in this script and the pin in UPSTREAM.md."; else echo "== FAIL: read the first disagreement above: it says what Carryover now does differently (or what we got wrong)."; fi

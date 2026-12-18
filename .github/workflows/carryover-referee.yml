@@ -23,6 +23,8 @@ jobs:
         with:
           go-version-file: /home/runner/.cache/carryover-upstream/go.mod
       - name: Referee tests against the pinned Carryover
+        env:
+          ASAN_OPTIONS: detect_leaks=0   # the tests leave some allocations behind on purpose (as in core-tests.yml)
         run: |
           PIN=$(sed -n 's/^PIN="\([0-9a-f]*\)".*/\1/p' tools/upstream-check.sh)
           UPSTREAM_FETCH=0 UPSTREAM_REF="$PIN" RUN=1 DIFF_SEEDS=60 sh tools/upstream-check.sh
@@ -39,4 +41,6 @@ jobs:
         with:
           go-version-file: /home/runner/.cache/carryover-upstream/go.mod
       - name: Referee tests against Carryover's newest main (the log starts with what changed)
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: UPSTREAM_FETCH=0 UPSTREAM_REF=origin/main RUN=1 sh tools/upstream-check.sh
