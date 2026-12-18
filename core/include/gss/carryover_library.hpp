@@ -156,6 +156,8 @@ namespace gss::carryover
             std::vector<std::string> setup_devices(const std::string &gameId, const std::string &emulatorId) const;
             /// The save folders the other devices have for the game (its own and any emulator's), by device name.
             std::vector<Elsewhere> folders_elsewhere(const std::string &gameId, const std::string &exceptDeviceId) const;
+            /// The folders the other devices have for one of the game's own save slots, by device name.
+            std::vector<Elsewhere> slot_folders(const std::string &gameId, const std::string &slotKey, const std::string &exceptDeviceId) const;
             /// True if the device has any path for the game, in the game's own profile or any emulator's.
             bool set_up_on(const std::string &gameId, const std::string &deviceId) const;
             /// Where this device keeps a profile's slots ("" profile = the game's own).
@@ -172,6 +174,13 @@ namespace gss::carryover
             std::string add_game(const std::string &name, const std::string &storeAppId, const std::string &seed, const std::string &now, std::string &error);
             /// A native save slot for the game, if it has none of that name. Changes the game's shared settings (so also its `updatedAt`) only if it adds one.
             bool ensure_native_slot(const std::string &gameId, const SlotInfo &slot, const std::string &now, std::string &error);
+            /// Changes a native save slot's label and filters, which every device uses (the Saves card of Carryover's editor). The key never changes. True if anything did;
+            /// then the game's shared settings are newer (`updatedAt`), so the change wins the merge.
+            bool edit_native_slot(const std::string &gameId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
+                                  const std::vector<std::string> &exclude, const std::string &now, std::string &error);
+            /// Removes a native save slot from the game, and this device's folder for it. The game keeps at least one. Other devices' folders for the key and the slot's
+            /// cloud saves are left alone (a Carryover editor does the same): the cloud saves show as a leftover if nothing uses them.
+            bool remove_native_slot(const std::string &gameId, const std::string &key, const std::string &deviceId, const std::string &now, std::string &error);
             /// Creates the emulator record if it is missing and puts this device in its list. An existing record's own name and platforms are left alone.
             bool ensure_emulator(const std::string &emulatorId, const EmulatorSpec &spec, const DeviceRef &device, const std::string &now, std::string &error);
             /// The game's profile for an emulator, with a slot if it has none. Changes the game's shared settings (so also its `updatedAt`) only if it adds something.

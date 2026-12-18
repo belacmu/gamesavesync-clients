@@ -135,3 +135,82 @@ func TestDevicesInteropWithGSS(t *testing.T) {
 		require.Equal(t, map[string]string{"new-hh": "/celeste"}, got["game:Celeste"], "the settings moved to the new id")
 	}
 }
+
+// The Saves card: a slot's label and filters, and removing a slot, leave the same catalog as Carryover's editor (Store.Save with the edited slots).
+func TestSlotsInteropWithGSS(t *testing.T) {
+	bin := os.Getenv("GSS_INTEROP_BIN")
+	if bin == "" {
+		t.Skip("set GSS_INTEROP_BIN to the interop_driver binary")
+	}
+	base := time.Now().UTC().Truncate(time.Second).Add(-48 * time.Hour)
+	slotsOf := func(g library.Game) []library.SaveSlot { return g.Slots }
+	build := func(path string) (*library.Store, library.Game) {
+		s, err := library.Open(path)
+		require.NoError(t, err)
+		_, err = s.RegisterDevice("me", "Handheld", "linux", base)
+		require.NoError(t, err)
+		g, err := s.Save(library.Game{Name: "Stardew", CreatedAt: base,
+			Slots: []library.SaveSlot{{Key: "saves", Label: "Saves"}, {Key: "mods", Label: "Mods", Include: []string{"*.json"}}},
+			Devices: map[string]library.DeviceConfig{
+				"me": {DeviceName: "Handheld", Paths: map[string]string{"saves": "/s", "mods": "/m"}, LaunchMode: library.LaunchDirect},
+				"pc": {DeviceName: "PC", Paths: map[string]string{"saves": "/pcs", "mods": "/pcm"}, LaunchMode: library.LaunchDirect},
+			}}, "me")
+		require.NoError(t, err)
+		return s, g
+	}
+	run := func(cloudDir string, args ...string) {
+		t.Helper()
+		all := append([]string{cloudDir, filepath.Join(t.TempDir(), "state"), "me", "Handheld", "unused", "saves=" + t.TempDir()}, args...)
+		out, err := exec.Command(bin, all...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		require.True(t, strings.HasPrefix(strings.TrimSpace(string(out)), "OK=1"), string(out))
+	}
+	shape := func(path string) any {
+		s, err := library.Open(path)
+		require.NoError(t, err)
+		out := map[string]any{}
+		for _, g := range s.List() {
+			paths := map[string]map[string]string{}
+			for id, d := range g.Devices {
+				paths[id] = d.Paths
+			}
+			out[g.Name] = map[string]any{"slots": slotsOf(g), "paths": paths}
+		}
+		return out
+	}
+	oursDir := filepath.Join(t.TempDir(), "cloud")
+	require.NoError(t, os.MkdirAll(oursDir, 0o755))
+	_, g := build(filepath.Join(oursDir, "library.json"))
+	theirsPath := filepath.Join(t.TempDir(), "library.json")
+	b, err := os.ReadFile(filepath.Join(oursDir, "library.json"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(theirsPath, b, 0o644))
+	theirs, err := library.Open(theirsPath)
+	require.NoError(t, err)
+
+	// edit the label and filters of "saves"
+	run(oursDir, "edit-slot", g.ID, "saves", "Farm saves", "*.sav,*.xml", "*.log")
+	edited := g
+	edited.Slots = []library.SaveSlot{{Key: "saves", Label: "Farm saves", Include: []string{"*.sav", "*.xml"}, Exclude: []string{"*.log"}}, g.Slots[1]}
+	_, err = theirs.Save(edited, "me")
+	require.NoError(t, err)
+	require.Equal(t, shape(theirsPath), shape(filepath.Join(oursDir, "library.json")), "editing a save location leaves a different catalog from Carryover's")
+
+	// remove "mods": this device's folder for it goes, the PC's stays
+	run(oursDir, "remove-slot", g.ID, "mods")
+	got, err := theirs.Get(g.ID)
+	require.NoError(t, err)
+	got.Slots = got.Slots[:1]
+	paths := map[string]string{}
+	for k, v := range got.Devices["me"].Paths {
+		if k != "mods" {
+			paths[k] = v
+		}
+	}
+	d := got.Devices["me"]
+	d.Paths = paths
+	got.Devices["me"] = d
+	_, err = theirs.Save(got, "me")
+	require.NoError(t, err)
+	require.Equal(t, shape(theirsPath), shape(filepath.Join(oursDir, "library.json")), "removing a save location leaves a different catalog from Carryover's")
+}

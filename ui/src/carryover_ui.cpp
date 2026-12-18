@@ -596,6 +596,39 @@ namespace gssui
         return gss::carryover::purge_saves(*cloud, {key}, error);
     }
 
+    bool carryover_read_save_locations(Model &model, const std::string &libraryId, std::vector<SaveLocation> &out, std::string &error)
+    {
+        out.clear();
+        if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
+        if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
+        auto cloud = model.plat.cloud->open(error);
+        if (!cloud) { return false; }
+        gss::carryover::Library library;
+        if (!gss::carryover::read_library(*cloud, library, error)) { return false; }
+        gss::carryover::GameInfo game;
+        if (!library.game(libraryId, game) || game.deleted) { error = "That game is no longer in the shared library."; return false; }
+        const std::map<std::string, std::string> mine = library.device_paths(libraryId, model.device_id(), "");
+        for (const gss::carryover::SlotInfo &slot : game.slots)
+        {
+            SaveLocation row{slot.key, slot.label.empty() ? slot.key : slot.label, slot.include, slot.exclude, "", library.slot_folders(libraryId, slot.key, model.device_id())};
+            const auto found = mine.find(slot.key);
+            if (found != mine.end()) { row.here = found->second; }
+            out.push_back(std::move(row));
+        }
+        return true;
+    }
+
+    bool carryover_edit_save_location(Model &model, const std::string &libraryId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
+                                      const std::vector<std::string> &exclude, std::string &error)
+    {
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.edit_native_slot(libraryId, key, label, include, exclude, now, e); return e.empty(); }, error);
+    }
+
+    bool carryover_remove_save_location(Model &model, const std::string &libraryId, const std::string &key, std::string &error)
+    {
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.remove_native_slot(libraryId, key, model.device_id(), now, e); return e.empty(); }, error);
+    }
+
     bool carryover_can_take_over(const Model &model, const std::string &platform) { return platform.empty() || platform == os_of(model); }
 
     bool carryover_forget_device(Model &model, const std::string &deviceId, std::string &error)

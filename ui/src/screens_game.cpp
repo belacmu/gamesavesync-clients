@@ -104,6 +104,110 @@ namespace gssui
                 std::string m_error;
         };
 
+        std::string join_list(const std::vector<std::string> &items)
+        {
+            std::string out;
+            for (const std::string &item : items) { out += (out.empty() ? "" : ", ") + item; }
+            return out;
+        }
+
+        // Filters are typed on one line, separated by commas (Carryover's editor takes one per line or separated by commas).
+        std::vector<std::string> split_list(const std::string &text)
+        {
+            std::vector<std::string> out;
+            std::string part;
+            auto flush = [&]()
+            {
+                const size_t a = part.find_first_not_of(" \t"), b = part.find_last_not_of(" \t");
+                if (a != std::string::npos) { out.push_back(part.substr(a, b - a + 1)); }
+                part.clear();
+            };
+            for (const char ch : text) { if (ch == ',' || ch == '\n') { flush(); } else { part += ch; } }
+            flush();
+            return out;
+        }
+
+        void open_save_locations(Ctx &ctx, const std::string &id, const std::string &name);
+
+        // The Saves card of Carryover's editor, for the part this app can honour: every save location of the game with its name and filters (shared by every device), this
+        // device's folder and the other devices' folders. A location can be renamed, filtered and (when the game keeps another) removed. Adding a location is not offered:
+        // this app syncs one folder per game, so a second one would go unsynced here (see PARITY.md).
+        std::unique_ptr<Screen> make_save_locations(const std::string &id, const std::string &name, std::string libraryId, std::vector<SaveLocation> locations)
+        {
+            return make_rows_screen("Save locations of " + name, [id, name, libraryId, locations](Ctx &)
+            {
+                std::vector<RowSpec> rows;
+                auto changed = [id, name](Ctx &c, bool ok, const std::string &problem)
+                {
+                    c.nav.pop();   // this screen shows the old list
+                    if (!ok) { c.nav.push(make_message("That did not work", problem, Tone::Bad)); return; }
+                    open_save_locations(c, id, name);
+                };
+                for (const SaveLocation &location : locations)
+                {
+                    rows.push_back({location.label, location.here.empty() ? std::string("not synced on this device") : "this device: " + short_path(location.here, 34), false, nullptr});
+                    rows.push_back({"Name", location.label, true, [libraryId, location, changed](Ctx &c)
+                        {
+                            c.nav.push(make_text_input("Name of this save location", location.label, 40, [libraryId, location, changed](Ctx &c2, const std::string &text)
+                            {
+                                if (text.empty() || text == location.label) { return; }
+                                c2.nav.push(make_working("Save location", "Saving...",
+                                    [libraryId, location, text](Model &m, std::string &e) { return carryover_edit_save_location(m, libraryId, location.key, text, location.include, location.exclude, e); },
+                                    changed));
+                            }));
+                        }});
+                    for (const gss::carryover::Elsewhere &other : location.elsewhere) { rows.push_back({"On " + other.device, short_path(other.path, 40), false, nullptr}); }
+                    const bool include = true;
+                    for (const bool which : {include, !include})
+                    {
+                        const std::vector<std::string> &now = which ? location.include : location.exclude;
+                        rows.push_back({which ? "Only these files" : "Leave out", now.empty() ? std::string(which ? "everything" : "nothing") : join_list(now), true, [libraryId, location, which, changed](Ctx &c)
+                            {
+                                c.nav.push(make_text_input(which ? "Only sync files matching (separate with commas)" : "Never sync files matching (separate with commas)", join_list(which ? location.include : location.exclude), 200,
+                                    [libraryId, location, which, changed](Ctx &c2, const std::string &text)
+                                    {
+                                        std::vector<std::string> inc = location.include, exc = location.exclude;
+                                        (which ? inc : exc) = split_list(text);
+                                        if (inc == location.include && exc == location.exclude) { return; }
+                                        c2.nav.push(make_working("Save location", "Saving...",
+                                            [libraryId, location, inc, exc](Model &m, std::string &e) { return carryover_edit_save_location(m, libraryId, location.key, location.label, inc, exc, e); },
+                                            changed));
+                                    }));
+                            }});
+                    }
+                    if (locations.size() > 1 && location.here.empty())
+                    {
+                        rows.push_back({"Remove this save location", "", true, [libraryId, location, name, changed](Ctx &c)
+                            {
+                                c.nav.push(make_dialog("Remove save location", "Remove \"" + location.label + "\" from " + name + " on every device? Its cloud saves and backups are kept.",
+                                    {{"Cancel", Tone::Neutral}, {"Remove", Tone::Bad}},
+                                    [libraryId, location, changed](Ctx &c2, int choice)
+                                    {
+                                        if (choice != 1) { return; }
+                                        c2.nav.push(make_working("Save location", "Removing...",
+                                            [libraryId, location](Model &m, std::string &e) { return carryover_remove_save_location(m, libraryId, location.key, e); }, changed));
+                                    }, Tone::Warn, 0));
+                            }});
+                    }
+                }
+                return rows;
+            });
+        }
+
+        void open_save_locations(Ctx &ctx, const std::string &id, const std::string &name)
+        {
+            const std::string libraryId = carryover_library_id(ctx.model, id);
+            if (libraryId.empty()) { ctx.nav.push(make_message("Not in the shared library yet", "This game joins the shared library with its first sync.", Tone::Neutral)); return; }
+            auto shared = std::make_shared<std::vector<SaveLocation>>();
+            ctx.nav.push(make_working("Save locations", "Reading the shared library...",
+                [libraryId, shared](Model &m, std::string &e) { return carryover_read_save_locations(m, libraryId, *shared, e); },
+                [id, name, libraryId, shared](Ctx &c, bool ok, const std::string &problem)
+                {
+                    if (!ok) { c.nav.push(make_message("The shared library could not be read", problem, Tone::Bad)); return; }
+                    c.nav.push(make_save_locations(id, name, libraryId, *shared));
+                }));
+        }
+
         // A game's Edit page, as Carryover's editor has it: a card for how this device launches the game (executable, arguments, and the advanced working directory and
         // process to wait for, environment variables) and one for where its saves are.
         std::unique_ptr<Screen> make_game_edit(const std::string &name, const std::string &id)
@@ -228,6 +332,11 @@ namespace gssui
                 }
                 rows.push_back({"Saves", "", false, nullptr});
                 rows.push_back({"Where its saves are on this device", g->root.empty() ? std::string("not chosen") : short_path(g->root, 40), true, [id](Ctx &c) { c.nav.push(make_add_game_for(id)); }});
+                if (carryover_enabled(ctx.model) && !carryover_library_id(ctx.model, id).empty())
+                {
+                    const std::string gameName = g->recipe.name;
+                    rows.push_back({"Save locations", "names, filters, other devices", true, [id, gameName](Ctx &c) { open_save_locations(c, id, gameName); }});
+                }
                 return rows;
             });
         }

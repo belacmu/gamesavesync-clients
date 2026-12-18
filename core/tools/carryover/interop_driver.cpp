@@ -161,6 +161,34 @@ int main(int argc, char **argv)
         std::printf("OK=%d MSG=%s\n", ok ? 1 : 0, error.c_str());
         return 0;
     }
+    // edit-slot <game id> <key> <label> <include, comma separated> <exclude, comma separated>; remove-slot <game id> <key>: the Saves card.
+    if (command == "edit-slot" || command == "remove-slot")
+    {
+        if (argc < 10 || (command == "edit-slot" && argc < 12)) { return 2; }
+        const std::string now = carryover::format_time(clock.now());
+        auto split = [](const std::string &text)
+        {
+            std::vector<std::string> out;
+            size_t from = 0;
+            while (from <= text.size())
+            {
+                const size_t comma = text.find(',', from);
+                const std::string part = text.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+                if (!part.empty()) { out.push_back(part); }
+                if (comma == std::string::npos) { break; }
+                from = comma + 1;
+            }
+            return out;
+        };
+        std::string error;
+        const bool ok = carryover::update_library(cloud, [&](carryover::Library &library, std::string &e)
+        {
+            if (command == "edit-slot") { return library.edit_native_slot(argv[8], argv[9], argv[10], split(argv[11]), split(argc > 12 ? argv[12] : ""), now, e); }
+            return library.remove_native_slot(argv[8], argv[9], deviceId, now, e);
+        }, error);
+        std::printf("OK=%d MSG=%s\n", ok ? 1 : 0, error.c_str());
+        return 0;
+    }
     // leftovers: the cloud folders no game in library.json uses. save-keys <game id>: every folder that game's saves are in. Both as KEYS=a,b,c.
     if (command == "leftovers" || command == "save-keys")
     {

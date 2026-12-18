@@ -881,3 +881,46 @@ void test_carryover_devices_edit()
     CHECK(tie.move_device("a", "b", NOW, error));
     CHECK_EQ(parse_json(tie.dump()).get("games").items()[0].get("devices").get("b").get("paths").get("s").str(), std::string("/a"));
 }
+
+// The Saves card: a slot's label and filters are shared settings; a slot can be removed while the game keeps another.
+void test_carryover_slots_edit()
+{
+    const std::string NOW = "2026-12-18T10:00:00.000Z";
+    const std::string text = R"({"version":2,"games":[{"id":"g1","name":"Stardew","slots":[{"key":"saves","label":"Saves"},{"key":"mods","label":"Mods","include":["*.json"]}],
+      "devices":{"me":{"deviceName":"Me","paths":{"saves":"/s","mods":"/m"},"updatedAt":"2026-11-01T10:00:00Z"},"pc":{"deviceName":"PC","paths":{"saves":"/pcs","mods":"/pcm"},"updatedAt":"2026-11-01T10:00:00Z"}},
+      "createdAt":"2026-11-01T10:00:00Z","updatedAt":"2026-11-01T10:00:00Z"}]})";
+    Library library;
+    std::string error;
+    CHECK(Library::parse(text, library, error));
+    Library edited = library;
+    CHECK(edited.edit_native_slot("g1", "saves", "Farm saves", {"*.sav"}, {"*.log"}, NOW, error));
+    Json doc = parse_json(edited.dump());
+    const Json &game = doc.get("games").items()[0];
+    CHECK_EQ(game.get("slots").items()[0].get("key").str(), std::string("saves"));
+    CHECK_EQ(game.get("slots").items()[0].get("label").str(), std::string("Farm saves"));
+    CHECK_EQ(game.get("slots").items()[0].get("include").items()[0].str(), std::string("*.sav"));
+    CHECK_EQ(game.get("slots").items()[0].get("exclude").items()[0].str(), std::string("*.log"));
+    CHECK_EQ(game.get("slots").items()[1].get("label").str(), std::string("Mods"));      // the other slot is as it was
+    CHECK_EQ(game.get("updatedAt").str(), NOW);                                         // a shared setting changed
+    CHECK(!edited.edit_native_slot("g1", "saves", "Farm saves", {"*.sav"}, {"*.log"}, "2027-01-01T00:00:00.000Z", error) && error.empty());   // no change: nothing written
+    CHECK_EQ(parse_json(edited.dump()).get("games").items()[0].get("updatedAt").str(), NOW);
+    CHECK(!edited.edit_native_slot("g1", "nope", "x", {}, {}, NOW, error) && !error.empty());
+    error.clear();
+    // clearing the filters takes them out of the file; an empty label falls back to the key (as Carryover shows it)
+    CHECK(edited.edit_native_slot("g1", "saves", "", {}, {}, NOW, error));
+    doc = parse_json(edited.dump());
+    CHECK(!doc.get("games").items()[0].get("slots").items()[0].has("include") && doc.get("games").items()[0].get("slots").items()[0].get("label").str() == "saves");
+
+    Library removing = library;
+    CHECK(removing.remove_native_slot("g1", "mods", "me", NOW, error));
+    doc = parse_json(removing.dump());
+    const Json &left = doc.get("games").items()[0];
+    CHECK_EQ(left.get("slots").items().size(), static_cast<size_t>(1));
+    CHECK(!left.get("devices").get("me").get("paths").has("mods") && left.get("devices").get("me").get("paths").has("saves"));
+    CHECK_EQ(left.get("devices").get("me").get("updatedAt").str(), NOW);
+    CHECK(left.get("devices").get("pc").get("paths").has("mods"));                       // other devices' folders are left alone
+    CHECK_EQ(left.get("devices").get("pc").get("updatedAt").str(), std::string("2026-11-01T10:00:00Z"));
+    CHECK(!removing.remove_native_slot("g1", "saves", "me", NOW, error) && !error.empty());   // the last one stays
+    error.clear();
+    CHECK(!removing.remove_native_slot("g1", "mods", "me", NOW, error) && !error.empty());    // already gone
+}

@@ -1643,6 +1643,90 @@ int main()
         while (d.app->screen_depth() > 1) { d.press(Key::Back); }
     }
 
+    // ---- the Saves card: a game's save locations (names, filters, other devices' folders), and removing one ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device d(cloud, clock, "Handheld", "dev-a", false);
+        d.settle();
+        for (int i = 0; i < 40 && cloud_key(cloud).empty(); ++i) { clock.time += 10; d.wait(20); }   // the first sync registers the game in the shared library
+        auto library = [&]() { std::string text; cloud.read("/cloud", "library.json", text); gss::Json lib; gss::Json::parse(text, lib); return lib; };
+        {
+            // another device keeps the game in two locations: its saves (the one this device syncs) and its mods
+            gss::Json lib = library();
+            gss::Json game = lib.get("games").items()[0];
+            gss::Json slot = gss::Json::object();
+            slot.set("key", "mods").set("label", "Mods");
+            game.member("slots").push(slot);
+            gss::Json entry = gss::Json::object(), paths = gss::Json::object();
+            paths.set("saves", "/pc/saves").set("mods", "/pc/mods");
+            entry.set("deviceName", "Desktop").set("paths", paths).set("launchMode", "direct").set("updatedAt", "2023-11-10T10:00:00.000Z");
+            game.member("devices").set("pc-1", entry);
+            gss::Json games = gss::Json::array();
+            games.push(game);
+            lib.set("games", games);
+            cloud.put("/cloud", "library.json", lib.dump(true));
+        }
+        auto slots = [&]() { const gss::Json lib = library(); return lib.get("games").items()[0].get("slots"); };
+        check(slots().items().size() == 2, "(setup) the game has two save locations in the library");
+        while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+        for (int i = 0; i < 6; ++i) { d.press(Key::Up); }
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Accept);   // the first game
+        d.pump([&]() { return false; }, 400);
+        if (d.app->screen_depth() < 2) { d.press(Key::Down); d.press(Key::Accept); d.pump([&]() { return false; }, 400); }
+        check(d.app->screen_depth() == 2, "(setup) the game's page is open");
+        d.press(Key::Down); d.press(Key::Right);                     // the buttons: Sync now, Edit, More
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_title().rfind("Edit ", 0) == 0, "Edit opens its page: " + d.app->screen_title());
+        d.press(Key::Down); d.press(Key::Down);                      // the heading, "Where its saves are on this device", "Save locations"
+        d.press(Key::Accept);
+        d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0; }, 3000);
+        check(d.app->screen_title().rfind("Save locations of", 0) == 0, "the Edit page opens the save locations: " + d.app->screen_title());
+        // the first location is the one this device syncs: rows Name, On Desktop, Only these files, Leave out (no Remove for it)
+        d.press(Key::Down); d.press(Key::Accept);                    // Name
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_depth() == 5, "a location's name asks for text");
+        d.press(Key::Alt2); d.press(Key::Alt2); d.press(Key::Alt2); d.press(Key::Alt2); d.press(Key::Alt2); d.press(Key::Alt2);   // "Saves" is deleted
+        for (const char c : std::string("Farm")) { d.app->handle(Event::text(static_cast<uint32_t>(c))); }
+        d.press(Key::Accept);
+        d.pump([&]() { return slots().items()[0].get("label").str() == "Farm"; }, 4000);
+        check(slots().items()[0].get("label").str() == "Farm" && slots().items()[0].get("key").str() == "saves", "renaming keeps the key and changes the label for every device");
+        d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
+        // its filters: "Only these files" takes a comma-separated list (typed with the symbols page of the keyboard)
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Down);   // Name, On Desktop, Only these files
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        for (int i = 0; i < 5; ++i) { d.press(Key::Alt2); }          // the recipe's own filter ("*.dat") is there to begin with: clear it
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Down);   // the keyboard starts on its second row: the bottom row is three down
+        d.press(Key::Right); d.press(Key::Accept);                   // Symbols: the keyboard shows the symbols page
+        d.press(Key::Up); d.press(Key::Up); d.press(Key::Up); d.press(Key::Up);   // its first row ("@" under the first key pressed)
+        for (int i = 0; i < 6; ++i) { d.press(Key::Right); }
+        d.press(Key::Accept);                                        // "*"
+        for (const char c : std::string(".sav, *.xml")) { d.app->handle(Event::text(static_cast<uint32_t>(c))); }
+        d.press(Key::Accept);
+        d.pump([&]() { return slots().items()[0].get("include").items().size() == 2; }, 4000);
+        const gss::Json filtered = slots();
+        check(filtered.items()[0].get("include").items().size() == 2 && filtered.items()[0].get("include").items()[0].str() == "*.sav" && filtered.items()[0].get("include").items()[1].str() == "*.xml", "the filters are saved as a list: " + filtered.items()[0].dump());
+        check(filtered.items()[1].get("label").str() == "Mods", "and the other location is as it was");
+        d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
+        // the second location (not synced here) can be removed; the page offers Remove for it only
+        for (int i = 0; i < 12; ++i) { d.press(Key::Down); }
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        check(d.app->screen_title() == "Remove save location", "removing asks first: " + d.app->screen_title());
+        d.press(Key::Accept);                                        // Cancel
+        d.pump([&]() { return false; }, 300);
+        check(slots().items().size() == 2, "Cancel removes nothing");
+        d.press(Key::Accept);
+        d.pump([&]() { return false; }, 300);
+        d.press(Key::Right); d.press(Key::Accept);                   // Remove
+        d.pump([&]() { return slots().items().size() == 1; }, 4000);
+        check(slots().items().size() == 1 && slots().items()[0].get("key").str() == "saves", "the other location is removed from the library");
+        check(!library().get("games").items()[0].get("devices").get("dev-a").get("paths").has("mods"), "and this device keeps its folder for the one that is left");
+        d.pump([&]() { return false; }, 1500);
+        while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+    }
+
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----
     {
         auto layout = [&](const std::string &configText, bool &written, std::string &deviceId) {

@@ -262,6 +262,21 @@ namespace gss::carryover
         return names;
     }
 
+    std::vector<Elsewhere> Library::slot_folders(const std::string &gameId, const std::string &slotKey, const std::string &exceptDeviceId) const
+    {
+        std::vector<Elsewhere> found;
+        const Json *node = game_node(gameId);
+        if (!node) { return found; }
+        for (const auto &[deviceId, entry] : node->get("devices").members())
+        {
+            const std::string path = entry.get("paths").get(slotKey).str();
+            if (deviceId == exceptDeviceId || path.empty()) { continue; }
+            found.push_back({entry.get("deviceName").str().empty() ? deviceId : entry.get("deviceName").str(), path});
+        }
+        std::sort(found.begin(), found.end(), [](const Elsewhere &a, const Elsewhere &b) { return a.device != b.device ? a.device < b.device : a.path < b.path; });
+        return found;
+    }
+
     std::vector<Elsewhere> Library::folders_elsewhere(const std::string &gameId, const std::string &exceptDeviceId) const
     {
         std::vector<Elsewhere> found;
@@ -717,6 +732,46 @@ namespace gss::carryover
         for (const Json &existing : node->get("slots").items()) { if (existing.get("key").str() == slot.key) { return false; } }
         node->member("slots").elements().push_back(slots_json({slot}).items()[0]);
         node->set("updatedAt", now);   // a shared setting changed: this must win the merge
+        return true;
+    }
+
+    bool Library::edit_native_slot(const std::string &gameId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
+                                   const std::vector<std::string> &exclude, const std::string &now, std::string &error)
+    {
+        Json *node = game_node(gameId);
+        if (!node || node->get("deleted").boolean()) { error = "the game is not in the library"; return false; }
+        for (Json &slot : node->member("slots").elements())
+        {
+            if (slot.get("key").str() != key) { continue; }
+            SlotInfo next{key, label.empty() ? key : label, include, exclude};
+            Json replaced = slots_json({next}).items()[0];
+            if (replaced.dump() == slot.dump()) { return false; }
+            slot = replaced;
+            node->set("updatedAt", now);
+            return true;
+        }
+        error = "the game has no save location called \"" + key + "\"";
+        return false;
+    }
+
+    bool Library::remove_native_slot(const std::string &gameId, const std::string &key, const std::string &deviceId, const std::string &now, std::string &error)
+    {
+        Json *node = game_node(gameId);
+        if (!node || node->get("deleted").boolean()) { error = "the game is not in the library"; return false; }
+        Json &slots = node->member("slots");
+        std::vector<Json> &list = slots.elements();
+        size_t at = list.size();
+        for (size_t i = 0; i < list.size(); ++i) { if (list[i].get("key").str() == key) { at = i; } }
+        if (at == list.size()) { error = "the game has no save location called \"" + key + "\""; return false; }
+        if (list.size() < 2) { error = "a game keeps at least one save location"; return false; }
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(at));
+        Json &entry = node->member("devices").member(deviceId);
+        if (!deviceId.empty() && entry.is_object() && entry.get("paths").has(key))
+        {
+            entry.member("paths").remove(key);
+            entry.set("updatedAt", now);
+        }
+        node->set("updatedAt", now);
         return true;
     }
 

@@ -157,15 +157,22 @@ namespace gssui
                 bool animated() const override { return true; }
 
             private:
-                static const std::vector<std::vector<std::string>> &rows()
+                // The letters page, and the symbols page ("Symbols" / "Letters" in the bottom row): a save filter needs `*` and `,`, a folder needs `/`.
+                const std::vector<std::vector<std::string>> &rows() const
                 {
-                    static const std::vector<std::vector<std::string>> r = {
+                    static const std::vector<std::vector<std::string>> letters = {
                         {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
                         {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
                         {"a", "s", "d", "f", "g", "h", "j", "k", "l", "-"},
                         {"z", "x", "c", "v", "b", "n", "m", ".", "_", "'"},
-                        {"Shift", "Space", "Delete", "Cancel", "OK"}};
-                    return r;
+                        {"Shift", "Symbols", "Space", "Delete", "Cancel", "OK"}};
+                    static const std::vector<std::vector<std::string>> symbols = {
+                        {"!", "@", "#", "$", "%", "^", "&", "*", "(", ")"},
+                        {"/", "\\", ":", ";", "?", "\"", "<", ">", "|", "~"},
+                        {"+", "=", "[", "]", "{", "}", "`", ",", "-", "_"},
+                        {".", "'"},
+                        {"Letters", "Space", "Delete", "Cancel", "OK"}};
+                    return m_symbols ? symbols : letters;
                 }
                 int cols_in(int row) const { return static_cast<int>(rows()[static_cast<size_t>(row)].size()); }
                 void clamp_col() { m_col = std::min(m_col, cols_in(m_row) - 1); }
@@ -184,6 +191,7 @@ namespace gssui
                 void press(Ctx &ctx, const std::string &label)
                 {
                     if (label == "Shift") { m_shift = !m_shift; }
+                    else if (label == "Symbols" || label == "Letters") { m_symbols = label == "Symbols"; m_shift = false; clamp_col(); }
                     else if (label == "Space") { add_codepoint(' '); }
                     else if (label == "Delete") { pop_char(); }
                     else if (label == "Cancel") { finish(ctx, false); }
@@ -205,7 +213,7 @@ namespace gssui
                 size_t m_max;
                 std::function<void(Ctx &, const std::string &)> m_done;
                 int m_row{1}, m_col{0};
-                bool m_shift{false}, m_typing{false};
+                bool m_shift{false}, m_typing{false}, m_symbols{false};
         };
     } // namespace
 

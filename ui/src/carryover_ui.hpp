@@ -83,6 +83,22 @@ namespace gssui
     /// What is in the trash, newest first. Games that have been there longer than 30 days lose their settings first, as Carryover does when its Trash page opens.
     bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error);
 
+    /// One of a game's save locations (the Saves card of Carryover's editor): its label and filters are shared by every device, the folder is each device's own.
+    struct SaveLocation
+    {
+        std::string key, label;
+        std::vector<std::string> include, exclude;
+        std::string here;                                   // this device's folder for it, "" if it has none
+        std::vector<gss::carryover::Elsewhere> elsewhere;   // the other devices' folders
+    };
+    /// A game's save locations from the shared library. Talks to the cloud: call from a worker.
+    bool carryover_read_save_locations(Model &model, const std::string &libraryId, std::vector<SaveLocation> &out, std::string &error);
+    /// Changes a save location's label and filters on every device. Which files are synced follows from the next sync on.
+    bool carryover_edit_save_location(Model &model, const std::string &libraryId, const std::string &key, const std::string &label, const std::vector<std::string> &include,
+                                      const std::vector<std::string> &exclude, std::string &error);
+    /// Removes a save location (the game keeps at least one) and this device's folder for it. Its cloud saves stay and show as a leftover if nothing uses them.
+    bool carryover_remove_save_location(Model &model, const std::string &libraryId, const std::string &key, std::string &error);
+
     /// Carryover's Devices page, writing: removes another device's settings from the shared library on every device (its cloud saves and backups stay), or takes over
     /// the settings of an earlier install of this device. Both make the catalog version 3 (older Carryover clients then refuse to rewrite it). They talk to the cloud: call
     /// them from a worker. Taking over is refused for a device of another platform and while a game is being played here.
