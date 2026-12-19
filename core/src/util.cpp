@@ -27,6 +27,18 @@ namespace gss
         }
     } // namespace
 
+    bool name_less(const std::string &a, const std::string &b)
+    {
+        const auto fold = [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; };
+        const size_t n = a.size() < b.size() ? a.size() : b.size();
+        for (size_t i = 0; i < n; ++i)
+        {
+            const char x = fold(a[i]), y = fold(b[i]);
+            if (x != y) { return static_cast<unsigned char>(x) < static_cast<unsigned char>(y); }
+        }
+        return a.size() != b.size() ? a.size() < b.size() : a < b;
+    }
+
     bool glob_match(const std::string &pattern, const std::string &text) { return match_from(pattern.c_str(), text.c_str()); }
 
     bool matches_any(const std::vector<std::string> &patterns, const std::string &text)

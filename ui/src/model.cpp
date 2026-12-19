@@ -1,6 +1,7 @@
 #include "model.hpp"
 #include "gss/carryover.hpp"
 #include "carryover_ui.hpp"
+#include "gss/util.hpp"
 #include "nav.hpp"
 
 #include <pthread.h>
@@ -403,7 +404,7 @@ namespace gssui
                 games.push_back(std::move(game));
             }
         }
-        std::sort(games.begin(), games.end(), [](const GameEntry &a, const GameEntry &b) { return a.recipe.name < b.recipe.name; });
+        std::sort(games.begin(), games.end(), [](const GameEntry &a, const GameEntry &b) { return gss::name_less(a.recipe.name, b.recipe.name); });
     }
 
     GameEntry *Model::find(const std::string &id)

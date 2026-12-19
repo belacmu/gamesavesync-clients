@@ -6,6 +6,8 @@
 #include "test.hpp"
 #include "../testsupport/memory.hpp"
 
+#include <algorithm>
+
 using namespace gss;
 
 void test_sha256()
@@ -48,6 +50,15 @@ void test_json()
 
 void test_util()
 {
+    // names a person reads: case does not split the list into capitals first and the rest after
+    {
+        std::vector<std::string> names = {"banana", "Zebra", "apple", "Almond", "_hidden", "Banana", "10", "Apple", "cherry"};
+        std::sort(names.begin(), names.end(), name_less);
+        const std::vector<std::string> want = {"10", "_hidden", "Almond", "Apple", "apple", "Banana", "banana", "cherry", "Zebra"};
+        CHECK(names == want);
+        CHECK(!name_less("apple", "apple") && name_less("Apple", "apple") && !name_less("apple", "Apple"));
+        CHECK(name_less("ab", "abc") && !name_less("abc", "ab"));
+    }
     CHECK(glob_match("*.dat", "user1.dat"));
     CHECK(glob_match("*", "Farm_123/SaveGameInfo"));           // '*' crosses '/', like Python's fnmatch
     CHECK(glob_match("*_old", "Farm_123/Farm_123_old"));

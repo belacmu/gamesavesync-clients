@@ -41,12 +41,12 @@ namespace gssui
                             if (k.is_dir) { m_entries.push_back(k.name); }
                             else if (m_files && extension_ok(k.name)) { m_fileNames.push_back(k.name); }
                         }
-                        std::sort(m_fileNames.begin(), m_fileNames.end());
+                        std::sort(m_fileNames.begin(), m_fileNames.end(), gss::name_less);
                         if (m_fileNames.size() > 400) { m_fileNames.resize(400); }
                         std::sort(m_entries.begin(), m_entries.end(), [](const std::string &a, const std::string &b)
                         {
                             const bool ad = !a.empty() && a[0] == '.', bd = !b.empty() && b[0] == '.';
-                            return ad != bd ? bd : a < b;
+                            return ad != bd ? bd : gss::name_less(a, b);
                         });
                         if (m_entries.size() > 400) { m_entries.resize(400); }
                         m_loaded = true;

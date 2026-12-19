@@ -16,6 +16,10 @@ namespace gss
     /// True if the relative path is safe to join under a root: no empty parts, no "..", no leading '/', no backslash.
     bool is_safe_relative_path(const std::string &path);
 
+    /// Order for names a person reads (files, folders, games, devices): letters compare without regard to case, so "apple" sits between "Almond" and "Banana", not after every capital.
+    /// Names that differ only in case keep a fixed order (the capital first). Characters outside ASCII compare by their bytes.
+    bool name_less(const std::string &a, const std::string &b);
+
     std::vector<std::string> split(const std::string &text, char separator);
 
     std::string url_encode(const std::string &text);

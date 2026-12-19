@@ -1713,6 +1713,7 @@ int main()
         const std::string gameKey = library().get("games").items()[0].get("id").str();
         auto cloud_mods = [&](const std::string &file) { std::string out; cloud.read("/cloud", "games/" + gameKey + "/current/mods/" + file, out); return out; };
         d.disk.put("/aaa", "a.cfg", "mod settings");
+        d.disk.put("/Zeta", "z.cfg", "a folder with a capital: it must not jump ahead of the lowercase ones (case does not split the list)");
         check(cloud_mods("a.cfg").empty(), "(setup) nothing of the second location is in the cloud");
         for (int i = 0; i < 8; ++i) { d.press(Key::Down); }          // ... the second location's "Folder on this device"
         d.press(Key::Accept);

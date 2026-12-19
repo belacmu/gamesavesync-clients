@@ -274,7 +274,7 @@ namespace gss::carryover
             if (deviceId == exceptDeviceId || path.empty()) { continue; }
             found.push_back({entry.get("deviceName").str().empty() ? deviceId : entry.get("deviceName").str(), path});
         }
-        std::sort(found.begin(), found.end(), [](const Elsewhere &a, const Elsewhere &b) { return a.device != b.device ? a.device < b.device : a.path < b.path; });
+        std::sort(found.begin(), found.end(), [](const Elsewhere &a, const Elsewhere &b) { return a.device != b.device ? name_less(a.device, b.device) : a.path < b.path; });
         return found;
     }
 
@@ -300,7 +300,7 @@ namespace gss::carryover
             take(entry.get("paths"));
             for (const auto &[emulatorId, profile] : entry.get("emulators").members()) { take(profile.get("paths")); }
         }
-        std::sort(found.begin(), found.end(), [](const Elsewhere &a, const Elsewhere &b) { return a.device != b.device ? a.device < b.device : a.path < b.path; });
+        std::sort(found.begin(), found.end(), [](const Elsewhere &a, const Elsewhere &b) { return a.device != b.device ? name_less(a.device, b.device) : a.path < b.path; });
         return found;
     }
 
