@@ -51,13 +51,27 @@ namespace gssui
                         if (m_entries.size() > 400) { m_entries.resize(400); }
                         m_loaded = true;
                         m_loadedPath = m_path;
+                        m_refocus = true;
                     }
                     std::vector<Row> out;
                     if (!m_files) { out.push_back({Row::Choose, "Choose this folder", m_path}); }
                     if (parent_of(m_path) != m_path) { out.push_back({Row::Up, ".. up one level", parent_of(m_path)}); }
+                    // When the kind of file wanted is known (a .nro program, a .sh script) and this folder holds some, they come first, right after "up one level",
+                    // and the cursor starts on the first one: the way ahead is the file, not another folder to dig through. With no kind known (any game file) a folder
+                    // can hold hundreds of files, so folders stay first.
+                    const bool filesFirst = m_files && !m_extensions.empty() && !m_fileNames.empty();
+                    const auto add_files = [&]() { for (const std::string &name : m_fileNames) { out.push_back({Row::File, name, join(m_path, name)}); } };
+                    if (filesFirst) { add_files(); }
                     for (const std::string &place : browse_places(ctx.model)) { out.push_back({Row::Place, "Go to " + place, place}); }
                     for (const std::string &name : m_entries) { out.push_back({Row::Folder, name, join(m_path, name)}); }
-                    for (const std::string &name : m_fileNames) { out.push_back({Row::File, name, join(m_path, name)}); }
+                    if (!filesFirst) { add_files(); }
+                    if (m_refocus)
+                    {
+                        m_refocus = false;
+                        m_focus = 0;
+                        m_scroll = 0;
+                        if (filesFirst) { for (size_t i = 0; i < out.size(); ++i) { if (out[i].kind == Row::File) { m_focus = static_cast<int>(i); break; } } }
+                    }
                     return out;
                 }
 
@@ -169,6 +183,7 @@ namespace gssui
                 bool m_loaded{false};
                 std::string m_loadedPath, m_error;
                 int m_focus{0}, m_scroll{0};
+                bool m_refocus{true};   // a folder was just read: put the cursor where it is most likely wanted
         };
 
         // ---- sign in ----------------------------------------------------------------------------------------------

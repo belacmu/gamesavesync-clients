@@ -733,6 +733,8 @@ int main()
         sw.plat.list_titles = [](std::vector<TitleInfo> &out, std::string &) { out = {}; return true; };
         sw.disk.put("/switch/some_port", "some_port.nro", "NRO");
         sw.disk.put("/switch/some_port", "readme.txt", "text");
+        sw.disk.put("/switch/some_port/Data", "level1.bin", "x");   // a folder, with a capital: the program file is still listed before it, and the cursor starts on the program
+        sw.disk.put("/switch/some_port/assets", "a.bin", "x");
         sw.plat.save_search_roots = {"/switch/some_port"};
         sw.kill(); sw.start();
         sw.settle();
@@ -741,7 +743,7 @@ int main()
         sw.press(Key::Down); sw.press(Key::Accept);              // the second door: "A homebrew program"
         sw.wait(400);
         check(sw.app->screen_depth() == 3, "the homebrew door opens a file picker");
-        sw.press(Key::Down); sw.press(Key::Accept);              // past "up one level": some_port.nro (readme.txt is not listed)
+        sw.press(Key::Accept);                                   // the cursor starts on some_port.nro, listed before the folders (readme.txt is not listed)
         sw.wait(600);
         check(sw.app->screen_depth() == 3, "choosing the program asks which game it is");
         sw.press(Key::Accept);                                   // named after the file: "Some Port"
