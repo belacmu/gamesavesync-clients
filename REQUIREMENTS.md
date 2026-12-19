@@ -2,6 +2,8 @@
 
 Kept here so every session and client works from the same list. Add new ones with the date.
 
+> This file is a dated log: a line says what was true on the day it was written. For what works on a Switch today, read `SWITCH_STATUS.md`.
+
 ## Decided
 
 - **Per game recipes.** One small file per game: where saves live on each platform, what to include, what to exclude. No conversion unless a game needs it. (2026-10-21)
@@ -25,7 +27,7 @@ Per game on the remote: `latest.json` (pointer to the newest version) and `versi
 ### Status against the backup requirement
 
 - **Mac tool (`savesync.py`):** done and tested with two simulated devices on a fake cloud (per-device pruning, latest from anywhere, conflict prompt, local backups). Not yet run against real Drive; the old test layout there (manifest.json and files directly in `insaniquarium/`) is ignored by the new tool.
-- **Switch app (2026-10-21):** built (`switch/source/savesync.cpp`, same layout, fingerprint, per-device pruning, protected conflict versions, on-screen A/B/Y prompt, local backups pruned to N) but NOT yet run on a Switch. It logs two self-test values at start that must match Python: sha256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad and fingerprint of {a.dat:x, b.dat:y} = 01f07b38b5ff7876e8c443c1ba6d4fd8b52e68d86dbb721c7be7108c36d1ccea. The recipe is hardcoded for Insaniquarium for now. Version pruning on the Switch uses Drive's permanent delete (JKSV's delete_item), unlike the Mac tool, which goes to the trash.
+- **Switch app (2026-10-21):** built (`switch/source/savesync.cpp`, same layout, fingerprint, per-device pruning, protected conflict versions, on-screen A/B/Y prompt, local backups pruned to N) but NOT yet run on a Switch. It logs two self-test values at start that must match Python: sha256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad and fingerprint of {a.dat:x, b.dat:y} = 01f07b38b5ff7876e8c443c1ba6d4fd8b52e68d86dbb721c7be7108c36d1ccea. The recipe is hardcoded for Insaniquarium for now. Version pruning on the Switch uses Drive's permanent delete (JKSV's delete_item), unlike the Mac tool, which goes to the trash. *(Superseded: see `SWITCH_STATUS.md`.)*
 - **Conflicts (done in the Mac tool, 2026-10-21):** when both sides changed since the last sync, the user picks which save becomes the active one; the other is always preserved on Drive as its own version and listed in `protected.json`, so pruning never removes it. A device with an unresolved conflict never overwrites anything: with no answer it skips and changes nothing. Emergency tools: `--list` shows every version (marking ACTIVE and kept ones), `--restore <version>` puts an old version into this device's folder (after a local backup) and makes it the active save for every device.
 - **Still to decide:** how a protected version is removed once the user is happy (nothing does it automatically yet).
 
@@ -43,16 +45,16 @@ The shared core now exists and is tested: `core/` (C++17, no platform code, plai
 - **Core modules:** JSON, SHA-256, glob and path safety, recipe parser (the simplified v1 format), snapshot and fingerprint, cloud interface with a folder-backed cloud, the Drive layout, the sync engine (plan, execute, conflicts, pruning, backups, restore), and a Google Drive backend written fresh (device sign-in, token refresh, back-off, paging, oldest-duplicate-wins, trash instead of delete).
 - **Tests:** in-memory file system and fake Google Drive server in `core/testsupport/`. Failure injection covers a write failing mid-upload, a tampered cloud file, a manifest with a path outside the save folder, a revoked sign-in, rate limits, and duplicate folders.
 - **Mac app:** `shells/desktop/` builds `gss` (command line: login, add, games, status, sync, versions, restore, config). The cloud is Google Drive or a plain folder (`GSS_CLOUD=folder:/path`). Tested end to end on real files, and the C++ core and the Python prototype read each other's cloud data both ways, including a conflict.
-- **Switch app:** `shells/switch/` builds `GameSaveSync.nro` (1.4 MB) on the same core: console menu (games, add or choose folder, sync, check only, versions and restore, sign-in, settings), A/B/Y conflict prompt, certificate checking ON (CA bundle inside the app), reuses the old test app's saved sign-in. Compiles; NOT run on a Switch yet. Real Switch titles (Stardew) show as not supported.
+- **Switch app:** `shells/switch/` builds `GameSaveSync.nro` (1.4 MB) on the same core: console menu (games, add or choose folder, sync, check only, versions and restore, sign-in, settings), A/B/Y conflict prompt, certificate checking ON (CA bundle inside the app), reuses the old test app's saved sign-in. Compiles; NOT run on a Switch yet. Real Switch titles (Stardew) show as not supported. *(Superseded: see `SWITCH_STATUS.md`.)*
 - **Knulli (RG34XXSP):** built 2026-10-24: `dist/knulli/` holds a static aarch64 `gss` (7 MB), the CA bundle, the Insaniquarium recipe, a Ports-menu launcher `GameSaveSync.sh` (runs `gss sync --all`, writes a log, shows it if the device has a viewer) and a README. Tested only in an arm64 Linux container (TLS to Google OK, two simulated handhelds sync, a conflict is skipped and reported), NOT on a real handheld. The Knulli save path for the PortMaster Insaniquarium port is a guess.
 - **Handheld-friendly commands added:** `gss sync --all` (no questions; conflicts are skipped and reported) and `gss add ... --yes`.
-- **Not tested yet:** the Mac app against the real Google Drive (needs a one-time `gss login`), the Switch app on hardware, and Knulli.
+- **Not tested yet:** the Mac app against the real Google Drive (needs a one-time `gss login`), the Switch app on hardware, and Knulli. *(Superseded: see `SWITCH_STATUS.md`.)*
 - **Stardew:** kept in the plan only (draft recipe in `recipes/draft/`), not built.
 
 ## Update 2026-10-25
 
 - **Stardew:** real Switch backup found and analysed (see DESIGN.md). The farm file is zlib-compressed on the Switch and plain XML on the PC, so conversion steps (`zlib_inflate`, `zlib_deflate`) were built into the core, the recipe (`recipes/draft/stardew-valley.v1.json`), and all three shells. Core: 250 checks pass. Verified with the real save in the Mac app and in the arm64 Linux build; not yet loaded in the real game.
-- **Switch app uploaded** to `/switch/GameSaveSync/GameSaveSync.nro` (with the Insaniquarium and Stardew recipes). Not yet run on the console.
+- **Switch app uploaded** to `/switch/GameSaveSync/GameSaveSync.nro` (with the Insaniquarium and Stardew recipes). Not yet run on the console. *(Superseded: see `SWITCH_STATUS.md`.)*
 - **Open:** JKSV must be set to folder backups; the real save-data adapter; the "link to an existing game" screen.
 - **Stardew Switch to PC confirmed in the real game (2026-10-25):** the converted farm loaded in Steam Stardew on the Mac. Mac needs Rosetta 2 (installed by the user; the Mac build is Intel-only). The Mac saves folder `~/.config/StardewValley/Saves` is confirmed as the path the game reads. Still untested: PC to Switch (a JKSV restore of a converted save).
 
@@ -96,11 +98,11 @@ With version bundles, the Mac app uploaded a Stardew change in 4 requests (new f
 - Found while testing: a kept-alive connection hung for the full 120 s timeout after a long upload. HTTP now gives up on a stalled connection after 25 s and retries once on a fresh connection (Mac and Switch adapters).
 - Scheduler tests added (28 checks): a quiet cloud costs only feed calls and never opens a game folder; a game named by the feed is synced; a cloud with no feed falls back to checking every game. Still no test for the Drive id cache retry or the real Drive feed parsing.
 
-### Real Switch save data (built 2026-10-26, untested on hardware)
+### Real Switch save data (built 2026-10-26, untested on hardware) *(Superseded: see `SWITCH_STATUS.md`.)*
 - Recipe location `switch-save` for Stardew (path `nxsave:0100E65002BB8000`) with the same zlib conversions as the JKSV bridge. The Switch adapter mounts the title's save data for the first user that has one (`fsOpenSaveDataFileSystem`, mounted as `gsssave:`), reads and writes it directly, writes in place (no temp files) and commits after every write or remove. Nothing here is JKSV code. The local backup before any overwrite is still made on the SD card first.
 - Needs on the console: close the game first; take a JKSV backup before the first overwrite; first run is the real test (mount works? files listed? a write survives a reboot and the game loads it?). If the mount fails the location simply shows as not found and the JKSV bridge location still works.
 - Open: choosing between several users with a save; the app does not yet warn when the game is running (a Switch cannot run both at once, so a running game means the app was launched over it).
-- New `GameSaveSync.nro` built at `shells/switch-gui/` (not uploaded; Switch unavailable).
+- New `GameSaveSync.nro` built at `shells/switch-gui/` (not uploaded; Switch unavailable). *(Superseded: see `SWITCH_STATUS.md`.)*
 
 ### Linux handheld (Knulli) next steps
 - Needs the user to run `dist/knulli/probe.sh` on the RG34XXSP (Ports menu or SSH) and send back `probe-result.txt` (display, input devices, libraries, save paths). Then build the framebuffer + evdev shell.

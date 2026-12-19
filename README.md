@@ -13,6 +13,7 @@ Written in C++ from Carryover's documented cloud layout. No Carryover source is 
 | `shells/switch-sim`, `shells/desktop` | Virtual Switch and desktop shell used by the tests |
 | `recipes/` | Game database and save conversion recipes |
 | `PARITY.md`, `UPSTREAM.md` | Where we follow or differ from Carryover, and how we keep up with its releases |
+| `SWITCH_STATUS.md` | Current state of the Switch client: what works on a console, what is untried, known problems |
 
 ## Building and checking
 - **Core tests** (the part Carryover's layout is checked against; needs only `clang++`, `make` and zlib): `cd core && make test`. On Linux add `ASAN_OPTIONS=detect_leaks=0`.
@@ -30,4 +31,4 @@ Nothing in the source holds a login. The packaging scripts copy `private/google_
 GPL-3.0, the same as Carryover (`LICENSE`). Third-party pieces keep their own licences: Roboto (Apache 2.0, `ui/src/fontdata.cpp`), the Ludusavi game manifest (MIT), stb_image, and the CA bundle.
 
 ## Status
-Work in progress. Not yet tried on every device; see `PARITY.md`.
+Work in progress, unofficial and experimental. What has been seen working on a Switch, and what has not, is in `SWITCH_STATUS.md`; where we differ from Carryover is in `PARITY.md`.
