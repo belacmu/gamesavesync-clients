@@ -20,8 +20,9 @@ Carryover's real Go engine is the oracle. Eight Go tests live in `core/tools/car
 | `zstd_interop_test.go` | Compressed folders: their engine writes zstd, our core unpacks it (also in the Switch job's little memory) and uploads into the folder; every object is `.zst` with the listed stored size; conflict, backups and restores both ways; 40 random turns |
 | `fixtures/generate_fixtures_test.go` | The shared fixture cases (`fixtures/cases/`): cloud folders written by their engine and library store, with expectations read back by their code. Our core reads every case (`core/tests/test_fixtures.cpp`): the current save and its hashes, the compressed form, every kind of backup and what each zip holds, the lock and when it stops counting, first-sync decisions, the library at versions 2, 3 and a made-up 4 |
 | `differential_test.go` | **400 random stories of 16 steps** (writes, deletes, syncs, either choice in a conflict): in one universe both devices are their engine, in the other device Y is our port; every decision, every file on both devices and the cloud's whole file set must match at every step. 0 disagreements at pin. Breaking one decision rule in the port makes it fail |
+| `cli_interop_test.go` | **Carryover's command line** (`carryover sync` and `sync --dry-run`, run in-process from its `main` package) against our port, 60 random stories: Carryover's `--dry-run` must say what its sync then does, and what our plan says before we act; afterwards both universes must hold the same files and the same cloud manifest. Checks the layer a user really goes through (library lookup, job and slots, dry-run wording, exit codes), not only the engine. Breaking the port's plan makes it fail |
 
-`sh tools/upstream-check.sh` shows what changed upstream in the paths we follow, and with `RUN=1` rebuilds the driver and runs all seven.
+`sh tools/upstream-check.sh` shows what changed upstream in the paths we follow, and with `RUN=1` rebuilds the driver and runs all of them.
 
 ## Which of our files follows which upstream files
 | Ours | Follows (upstream) | Notes |
