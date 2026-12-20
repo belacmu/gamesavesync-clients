@@ -12,6 +12,7 @@
 #include <malloc.h>
 #include <sys/stat.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -166,13 +167,24 @@ namespace
     std::string g_currentTitle;
     std::string current_title() { std::lock_guard<std::mutex> guard(g_titleLock); return g_currentTitle; }
 
+    // The title the homebrew loader runs in: the one that was up while the app was open (the app and every program it starts run inside it). Kept by the main loop.
+    std::string g_loaderTitle;
+    bool g_appOpen = false;
     bool any_running(const std::vector<std::string> &names)
     {
         // Real titles are told apart by "title:<id>": a retail game, or the forwarder a homebrew program is started through (the console treats it as a title of its own,
         // so a play session of a homebrew program can end when the program does).
-        const std::string title = current_title();
+        std::string title, loader;
+        bool appOpen;
+        { std::lock_guard<std::mutex> guard(g_titleLock); title = g_currentTitle; loader = g_loaderTitle; appOpen = g_appOpen; }
         if (title.empty()) { return false; }
-        for (const std::string &name : names) { if (name.compare(0, 6, "title:") == 0 && name.substr(6) == title) { return true; } }
+        for (const std::string &name : names)
+        {
+            if (name.compare(0, 6, "title:") == 0 && name.substr(6) == title) { return true; }
+            // A homebrew program the app started by its file (reVC, a port): no title of its own. It is running while the loader's title is up and the app is not open
+            // (the app is what the loader brings back when the program ends).
+            if (name == "switch:homebrew" && !loader.empty() && title == loader && !appOpen) { return true; }
+        }
         return false;
     }
 
@@ -352,7 +364,15 @@ int main()
                 if (!lastTitle.empty()) { gssnx::log("game closed: %s (the shared \"back at the menu\" check follows)", lastTitle.c_str()); }
             }
             lastTitle = title;
-            { std::lock_guard<std::mutex> guard(g_titleLock); g_currentTitle = title; }
+            {
+                // The app is open while its heartbeat file is fresh (it removes the file when it ends); the title running then is the homebrew loader's.
+                std::string stamp;
+                const bool open = files.read(DATA, "app-open.txt", stamp) && !stamp.empty() && std::fabs(static_cast<double>(std::time(nullptr)) - std::atof(stamp.c_str())) < 20;
+                std::lock_guard<std::mutex> guard(g_titleLock);
+                g_currentTitle = title;
+                g_appOpen = open;
+                if (open && !title.empty()) { g_loaderTitle = title; }
+            }
 
             // A request left by the overlay or the app.
             std::string request;

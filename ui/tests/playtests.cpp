@@ -1130,6 +1130,31 @@ int main()
         check(a.app->screen_depth() == 1, "with no session open the app starts on the home screen as before");
     }
 
+    // ---- a homebrew program started from the app by its file (reVC): no title of its own, so the session lasts while the loader's title is up, not 90 s ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        const char *port = R"RCP({"schema":1,"id":"insaniquarium","name":"Insaniquarium Deluxe","locations":[
+            {"id":"mac-portable","platform":"test","app":"A port","paths":["/saves"],"include":["*.dat"],
+             "launch":{"exe":"/switch/port/port.nro"}}]})RCP";
+        Device a(cloud, clock, "Switch", "dev-s", true, true, port);
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; });
+        check(a.starts == 1 && a.marker(), "the program is started and the session marker written");
+        a.kill();                                                    // the app ended so the loader could run the program
+        a.processRunning = true;                                     // the loader's title is up: the program is running
+        a.set_save("saved while playing");
+        a.start();                                                   // the background program, at the menu
+        for (int i = 0; i < 30; ++i) { clock.time += 30; a.wait(40); }   // 15 minutes of play: far longer than the 90 s grace time
+        check(a.marker() && lock_exists(cloud), "while the program runs its session goes on, long after the grace time");
+        check(cloud_save(cloud) != "saved while playing", "and the saves are not uploaded mid-game");
+        a.kill();                                                    // the player quit the program: the console starts the app again
+        a.processRunning = false; a.running = false;
+        a.start();
+        check(a.app->screen_depth() == 2, "the app comes back on the play screen");
+        a.pump([&]() { return !a.marker(); }, 8000);
+        check(!a.marker() && !lock_exists(cloud) && cloud_save(cloud) == "saved while playing", "which uploads the save once, and releases the game");
+    }
+
     // ---- a SHORT session on the Switch: the game closes long before the 90 s grace time is over; the upload must not wait for it ----
     {
         MemoryFiles cloud; gss::FakeClock clock;

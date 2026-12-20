@@ -32,6 +32,7 @@ namespace gssui
         out.detached  = json.get("detached").boolean(false);
         out.ended     = json.get("ended").boolean(false);
         out.watched   = json.get("watched").boolean(false);
+        out.by_app    = json.get("by_app").boolean(false);
         return true;
     }
 
@@ -39,7 +40,7 @@ namespace gssui
     {
         if (!model.plat.files || !safe_id(marker.game)) { return; }
         gss::Json json = gss::Json::object();
-        json.set("game", marker.game).set("started", marker.started).set("heartbeat", marker.heartbeat).set("detached", marker.detached).set("ended", marker.ended).set("watched", marker.watched);
+        json.set("game", marker.game).set("started", marker.started).set("heartbeat", marker.heartbeat).set("detached", marker.detached).set("ended", marker.ended).set("watched", marker.watched).set("by_app", marker.by_app);
         model.plat.files->write(model.plat.data_dir, marker_name(marker.game), json.dump());
     }
 
@@ -67,8 +68,9 @@ namespace gssui
     {
         if (marker.ended) { return false; }
         if (gameRunning) { return true; }
-        if (marker.watched) { return false; }   // seen running, now gone: over
         const double last = std::max(marker.started, marker.heartbeat);
+        // Seen running, now gone: over. Unless the app that started it was started again by the system and is finishing it (it touches the heartbeat as it starts).
+        if (marker.watched) { return marker.by_app && marker.heartbeat > 0 && last <= now && now - last < PLAY_GRACE_SECONDS; }
         return last <= now && now - last < PLAY_GRACE_SECONDS;
     }
 
@@ -83,11 +85,17 @@ namespace gssui
         std::vector<std::string> programs = game.location ? game.location->processes : std::vector<std::string>{};
         gss::LaunchSpec spec;
         std::string error;
-        if (launch_spec_for(model, game, spec, error) && !spec.switch_title().empty())
+        if (!launch_spec_for(model, game, spec, error)) { return programs; }
+        if (!spec.switch_title().empty())
         {
             std::string id = spec.switch_title();
             for (char &c : id) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
             programs.push_back("title:" + id);
+        }
+        else if (spec.homebrew())
+        {
+            PlayMarker marker;
+            if (play_marker_read(model, game.recipe.id, marker) && marker.by_app && marker.detached && !marker.ended) { programs.push_back("switch:homebrew"); }
         }
         return programs;
     }
@@ -158,6 +166,7 @@ namespace gssui
         marker.started  = now;
         marker.heartbeat = detached ? 0 : now;
         marker.detached = detached;
+        marker.by_app   = true;
         // The marker first: from here on the scheduler and the background program leave the game's saves to this session.
         play_marker_write(model, marker);
         PlayMarker check;

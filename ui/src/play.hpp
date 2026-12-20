@@ -24,7 +24,8 @@ namespace gssui
         double heartbeat{0};       // the app that started the game touches this while it waits; 0 when nobody does (a system that starts the game itself)
         bool detached{false};      // the system started the game and this program is not waiting for it
         bool ended{false};         // the game is over but the upload or the release did not finish (offline): whoever sees this first finishes it
-        bool watched{false};       // the background program saw the game running (nobody started it from here): it is over the moment the game is gone, no grace time
+        bool watched{false};       // the background program saw the game running: it is over the moment the game is gone, no grace time
+        bool by_app{false};        // this app started the game (not a session the background program noticed): the app that is started again when the game closes finishes it on screen
     };
 
     /// How long after the start, or the last heartbeat, a session still counts as being run by whoever started it.
@@ -37,7 +38,9 @@ namespace gssui
     std::vector<std::string> play_marker_games(Model &model);
 
     /// The names any_running is asked about for a game's session: the recipe's processes, and the title the game is started as ("title:<id>", lower case: a retail game,
-    /// or the forwarder a homebrew program is started through, which the console treats as a title of its own).
+    /// or the forwarder a homebrew program is started through, which the console treats as a title of its own). A homebrew program started from this app by its file
+    /// has no title of its own (the homebrew loader runs it inside the title the app itself ran in): while its session is open the name "switch:homebrew" stands for
+    /// "that loader title is up and this app is not open".
     std::vector<std::string> play_programs(Model &model, const GameEntry &game);
 
     /// True while a play session of the game is in progress and someone is looking after it: the scheduler leaves the game's saves alone (the session uploads them).

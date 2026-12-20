@@ -245,7 +245,7 @@ namespace gssui
                 for (const GameEntry &g : model.games)
                 {
                     PlayMarker marker;
-                    if (!g.added || !g.supported || !play_marker_read(model, g.recipe.id, marker) || !marker.detached || marker.watched || marker.ended) { continue; }
+                    if (!g.added || !g.supported || !play_marker_read(model, g.recipe.id, marker) || !marker.detached || !marker.by_app || marker.ended) { continue; }
                     if (model.plat.any_running && model.plat.any_running(play_programs(model, g))) { continue; }   // still being played: not over
                     marker.heartbeat = model.plat.clock ? model.plat.clock->now() : 0;   // the background sync leaves the game's saves to this screen
                     play_marker_write(model, marker);
