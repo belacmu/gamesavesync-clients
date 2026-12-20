@@ -1155,6 +1155,30 @@ int main()
         check(!a.marker() && !lock_exists(cloud) && cloud_save(cloud) == "saved while playing", "which uploads the save once, and releases the game");
     }
 
+    // ---- the same program closed from the HOME menu ("close software"): the title is gone and the app is never brought back; the background program finishes the session ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        const char *port = R"RCP({"schema":1,"id":"insaniquarium","name":"Insaniquarium Deluxe","locations":[
+            {"id":"mac-portable","platform":"test","app":"A port","paths":["/saves"],"include":["*.dat"],
+             "launch":{"exe":"/switch/port/port.nro"}}]})RCP";
+        Device a(cloud, clock, "Switch", "dev-s", true, true, port);
+        a.plat.watch_games = true;
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; });
+        a.kill();
+        a.processRunning = true;                                     // the program runs under the loader's title
+        a.set_save("played, then closed from the HOME menu");
+        a.start();                                                   // the background program, at the menu
+        for (int i = 0; i < 10; ++i) { clock.time += 30; a.wait(40); }
+        check(a.marker() && cloud_save(cloud) != "played, then closed from the HOME menu", "while it runs the session goes on and nothing is uploaded");
+        a.processRunning = false;                                    // closed from the HOME menu: the title is gone, nothing starts the app again
+        for (int i = 0; i < 12 && a.marker(); ++i) { clock.time += 4; a.pump([&]() { return !a.marker(); }, 100); }
+        a.pump([&]() { return !a.marker(); }, 8000);
+        check(!a.marker() && !lock_exists(cloud), "when the title is gone the session ends within seconds: marker cleared, lock released");
+        check(cloud_save(cloud) == "played, then closed from the HOME menu", "and the save is uploaded");
+        check(a.app->screen_depth() == 1, "without any screen opening");
+    }
+
     // ---- a SHORT session on the Switch: the game closes long before the 90 s grace time is over; the upload must not wait for it ----
     {
         MemoryFiles cloud; gss::FakeClock clock;
