@@ -2,6 +2,7 @@
 
 #include "carryover_ui.hpp"
 #include "nav.hpp"
+#include "play.hpp"
 #include "updater.hpp"
 
 #include <chrono>
@@ -237,6 +238,21 @@ namespace gssui
             }
 #ifndef GSS_HEADLESS
             nav.push(make_home());
+            // The console starts a game when this app ends and starts this app again when the game closes. The session this app began is still open then: it is finished on
+            // its own screen ("Saving to Drive"), as when the app waited for the game, not quietly behind the home screen.
+            if (model.plat.launch_detached)
+            {
+                for (const GameEntry &g : model.games)
+                {
+                    PlayMarker marker;
+                    if (!g.added || !g.supported || !play_marker_read(model, g.recipe.id, marker) || !marker.detached || marker.watched || marker.ended) { continue; }
+                    if (model.plat.any_running && model.plat.any_running(play_programs(model, g))) { continue; }   // still being played: not over
+                    marker.heartbeat = model.plat.clock ? model.plat.clock->now() : 0;   // the background sync leaves the game's saves to this screen
+                    play_marker_write(model, marker);
+                    nav.push(make_play_finish(g.recipe.id));
+                    break;
+                }
+            }
             nav.apply_pending();
 #endif
         }

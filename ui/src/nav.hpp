@@ -83,6 +83,8 @@ namespace gssui
     std::unique_ptr<Screen> make_sync(const std::string &id);
     /// The way into a game: look at both sides as a sync does, then start it, wait, and save to Drive when it is over (see play.hpp).
     std::unique_ptr<Screen> make_play(const std::string &id);
+    /// The end of a play session that began before this app (re)started: the screen that saves to Drive and shows how it went.
+    std::unique_ptr<Screen> make_play_finish(const std::string &id);
     std::unique_ptr<Screen> make_versions(const std::string &id);
     /// Carryover's Devices page, read only: this device and the other devices the shared library knows.
     std::unique_ptr<Screen> make_devices();

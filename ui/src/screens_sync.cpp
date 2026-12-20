@@ -59,7 +59,12 @@ namespace gssui
         {
             public:
                 /// With `play`, this is the way into a game: the same look at both sides and the same choices as a sync, and then the game is started (see play.hpp).
-                explicit SyncScreen(std::string id, bool play = false) : m_id(std::move(id)), m_play(play) {}
+                explicit SyncScreen(std::string id, bool play = false, bool resume = false) : m_id(std::move(id)), m_play(play), m_resume(resume)
+                {
+                    // A play session that outlived the app (a console starts the game when this app ends, and brings the app back when the game closes): there is nothing to check
+                    // or to start, only the end of the session to do, which is the same "Saving to Drive" step as when the app waited for the game.
+                    if (resume) { m_state = State::Finishing; m_started = true; }
+                }
                 std::string title(const Model &m) const override { const GameEntry *g = m.find(m_id); return g ? std::string(m_play ? "Play: " : "Sync: ") + g->recipe.name : (m_play ? "Play" : "Sync"); }
                 bool animated() const override { return m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing; }
 
@@ -227,6 +232,14 @@ namespace gssui
 
                 void update(Ctx &ctx, float) override
                 {
+                    if (m_resume && !m_job)
+                    {
+                        GameEntry *game = ctx.model.find(m_id);
+                        if (!game) { ctx.nav.pop(); return; }
+                        m_job = std::make_shared<GameJob>(make_game_job(ctx.model, *game));
+                        m_workStarted = false; m_cleanup = false;
+                        ctx.model.add_log("Game ended: " + m_id + " (the app was started again by the console)");
+                    }
                     if (m_state == State::Checking)
                     {
                         if (!m_started && !ctx.worker.busy())
@@ -679,6 +692,7 @@ namespace gssui
                 std::shared_ptr<ExecuteShared> m_exec;
                 gss::LaunchSpec m_spec;         // what is started, made before the session begins
                 bool m_specFailed{false};
+                bool m_resume{false};          // the screen finishes a session that was started before this app was (re)started
                 bool m_retryExecute{false};    // the sync could not be started yet (the worker was busy): started on a later frame
                 bool m_play{false};
                 bool m_playAnyway{false};      // the result offers "Play anyway"
@@ -1503,6 +1517,7 @@ namespace gssui
 
     std::unique_ptr<Screen> make_sync(const std::string &id) { return std::make_unique<SyncScreen>(id); }
     std::unique_ptr<Screen> make_play(const std::string &id) { return std::make_unique<SyncScreen>(id, true); }
+    std::unique_ptr<Screen> make_play_finish(const std::string &id) { return std::make_unique<SyncScreen>(id, true, true); }
     std::unique_ptr<Screen> make_versions(const std::string &id) { return std::make_unique<Versions>(id); }
     std::unique_ptr<Screen> make_devices() { return std::make_unique<DevicesScreen>(); }
     std::unique_ptr<Screen> make_trash() { return std::make_unique<TrashScreen>(); }

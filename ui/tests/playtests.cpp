@@ -1107,6 +1107,29 @@ int main()
         check(cloud_save(cloud) == "played on the switch" && !lock_exists(cloud), "when the title closes the background program uploads and releases");
     }
 
+    // ---- the console starts the app again when the game closes: the session is finished on its own screen, as when the app waited, not quietly behind the home screen ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Switch", "dev-s", true, true);
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; });
+        a.kill();                                                    // the app ended so the console could start the game
+        a.set_save("played, then the console brought the app back");
+        clock.time += 1200;                                          // the game was played and has closed (nothing runs)
+        a.running = false;
+        a.start();
+        check(a.app->screen_depth() == 2, "the app comes back on the play screen, over the home screen");
+        a.pump([&]() { return !a.marker(); }, 8000);
+        check(!a.marker() && !lock_exists(cloud), "the session is finished: marker cleared, lock released");
+        check(cloud_save(cloud) == "played, then the console brought the app back", "and the save is uploaded");
+        a.wait(600);
+        check(a.app->screen_depth() == 2, "the screen stays to say how it went");
+        a.press(Key::Accept); a.wait(300);
+        check(a.app->screen_depth() == 1, "and leaves to the home screen");
+        a.kill(); a.start();
+        check(a.app->screen_depth() == 1, "with no session open the app starts on the home screen as before");
+    }
+
     // ---- a SHORT session on the Switch: the game closes long before the 90 s grace time is over; the upload must not wait for it ----
     {
         MemoryFiles cloud; gss::FakeClock clock;
