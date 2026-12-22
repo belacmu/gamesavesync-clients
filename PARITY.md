@@ -76,6 +76,11 @@ Compared against upstream 0.8.2 (`sh tools/upstream-lookup.sh <word>` reads it).
 ## Open on both (not a parity gap)
 ROM saves need a recipe that names the emulator (`"emulator": "RetroArch mGBA"`) and the folder; no such recipe is written yet.
 
+## The parity list
+`parity/carryover.tsv` has one line for every string Carryover shows, every value it stores in the cloud and every changelog line since 0.8.0, each marked done, missing, na, later or unchecked. `python3 tools/parity.py check` (in `check-all.sh` and CI) fails when the Carryover we follow has something the list does not; after moving the pin run `python3 tools/parity.py update` and mark what it added. `python3 tools/parity.py show missing` is the to-do list.
+
+The marks come from reading our code, not from trying each thing on a device. The list cannot see behaviour Carryover never wrote down: the referee tests compare behaviour.
+
 ## How a new feature stays at parity
 Put the decision in `core/` or `ui/`. Give the platform a hook in `Platform` (`ui/include/gssui/app.hpp`) only for what it alone can do. Test the shared logic once, and run the container test (handheld) and the virtual Switch with it on. If a platform cannot do the hook, say so in the table above.
 

@@ -28,6 +28,8 @@ jobs:
         run: |
           PIN=$(sed -n 's/^PIN="\([0-9a-f]*\)".*/\1/p' tools/upstream-check.sh)
           UPSTREAM_FETCH=0 UPSTREAM_REF="$PIN" RUN=1 DIFF_SEEDS=60 sh tools/upstream-check.sh
+      - name: Every screen string, stored field and changelog line of the pinned Carryover is marked (parity/carryover.tsv)
+        run: python3 tools/parity.py check
   latest:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -44,3 +46,6 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
         run: UPSTREAM_FETCH=0 UPSTREAM_REF=origin/main RUN=1 sh tools/upstream-check.sh
+      - name: What Carryover's newest main shows, stores or announces that the parity list does not have yet
+        if: always()
+        run: UPSTREAM_REF=origin/main python3 tools/parity.py check

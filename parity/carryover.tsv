@@ -1,0 +1,795 @@
+# Where we stand on everything Carryover shows, stores or announces. Made and checked by tools/parity.py; edit the first and last columns by hand.
+# status	kind	entry	where in Carryover	note
+done	text	More	ui/components/components.go
+done	text	Less	ui/components/components.go
+done	text	Delete	ui/components/components.go
+done	text	Cancel	ui/components/components.go
+na	text	Discard changes?	ui/components/components.go	changes are saved as they are made
+na	text	Your changes on this page haven't been saved.	ui/components/components.go	changes are saved as they are made
+na	text	Keep editing	ui/components/components.go	changes are saved as they are made
+na	text	Discard changes	ui/components/components.go	changes are saved as they are made
+done	text	Remove	ui/components/components.go
+na	text	Copy	ui/components/components.go	no clipboard
+na	text	Copied	ui/components/components.go	no clipboard
+missing	text	There are no saves on this device any more, but the cloud still has them. If the save folder is missing or its path changed, keep the cloud saves to restore them. If you delete the cloud saves, your other devices also delete theirs the next time they sync. A backup of the cloud saves is kept.	ui/components/components.go	a conflict with no saves on this device still offers "Keep this device", which only fails
+done	text	Newer	ui/components/components.go
+done	text	from {{.Device}}	ui/components/components.go
+done	text	no Carryover saves for this game yet	ui/components/components.go
+done	text	{{.Count}} file · {{.Size}}\nLast modified {{.Date}}	ui/components/components.go
+missing	text	{{.Size}} in the cloud (compressed)	ui/components/components.go	cloud size of compressed saves is not shown
+missing	text	Delete the cloud saves	ui/components/components.go	a conflict with no saves on this device still offers "Keep this device", which only fails
+done	text	This device	ui/components/components.go
+done	text	Keep this device's saves	ui/components/components.go
+done	text	Cloud	ui/components/components.go
+done	text	Keep cloud saves	ui/components/components.go
+later	text	Add emulator	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Edit emulator	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Executable on this device	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Browse…	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Name	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Emulator name (e.g. Eden)	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Arguments	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Advanced	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Working directory (default: executable's folder)	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Wait for process (when the exe is a launcher that exits immediately)	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Environment variables (KEY=value per line)	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Save	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Saving…	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Choose the emulator executable	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Choose an installed Flatpak…	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Or an emulator installed with Flatpak	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Flatpak	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Not listed	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Emulator type (suggests the arguments and save locations)	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Emulator type	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	{{.Token}} is replaced by the game's file or ID, which you set per game. Without it, the game file is added after the arguments.	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Usual for this type: {{.Args}}	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Use	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Suggested arguments can differ between versions of the emulator; check its command line help.	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Data folder on this device: {{.Hint}}	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Left empty, the usual folder shown above is used.	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	This emulator keeps the saves of every game together, so all games share one save location.	ui/components/emulatorform/form.go	emulators: put off by the owner
+later	text	Saved	ui/components/emulatorform/form.go	emulators: put off by the owner
+unchecked	text	never	ui/components/format.go
+unchecked	text	just now	ui/components/format.go
+unchecked	text	{{.N}}m ago	ui/components/format.go
+unchecked	text	{{.N}}h ago	ui/components/format.go
+na	text	Tokens	ui/components/pathinput.go	path tokens: devices here use plain folders
+done	text	Choose a folder	ui/components/pathinput.go
+unchecked	text	{{.Platforms}} only	ui/components/platforms.go
+done	text	Running	ui/components/statusof.go
+done	text	Needs setup	ui/components/statusof.go
+done	text	Conflict	ui/components/statusof.go
+done	text	Sync error	ui/components/statusof.go
+done	text	Not uploaded	ui/components/statusof.go
+done	text	Synced	ui/components/statusof.go
+done	text	Not synced	ui/components/statusof.go
+done	text	Update Carryover	ui/components/update.go	our own updater
+done	text	The update is downloaded. Open it again to install it.	ui/components/update.go	our own updater
+done	text	A game is being played or a sync is running. Install the update once it is done.	ui/components/update.go	our own updater
+done	text	Carryover is up to date.	ui/components/update.go	our own updater
+done	text	Close	ui/components/update.go	our own updater
+done	text	Version {{.Latest}} is available. You have {{.Current}}.	ui/components/update.go	our own updater
+na	text	Pre-release	ui/components/update.go	our own updater: no channels or release page
+na	text	Open release page	ui/components/update.go	our own updater: no channels or release page
+done	text	Downloading…	ui/components/update.go	our own updater
+done	text	Restart Carryover to finish updating.	ui/components/update.go	our own updater
+na	text	This install can't update itself. Download the new version from the release page.	ui/components/update.go	our own updater: no channels or release page
+done	text	Download and restart	ui/components/update.go	our own updater
+done	text	Install and restart	ui/components/update.go	our own updater
+done	text	Later	ui/components/update.go	our own updater
+na	text	From Steam	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	From Steam: a game Steam installed on this device.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	From Heroic	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	From Heroic: a GOG, Epic or Amazon game Heroic installed.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	From Lutris	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	From Lutris: a game Lutris installed.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	From Bottles	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	From Bottles: a program added to one of your bottles.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	PC game: any other game, started from its executable.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	PC game: any other game, started from its executable or through another launcher.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	PC game: any other game, started from its executable or through Heroic or Lutris.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	PC game: any other game, started from its executable or through Heroic.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+na	text	PC game: any other game, started from its executable or through Lutris.	ui/flows/addgame.go	Steam, Heroic, Lutris and Bottles do not exist here
+done	text	PC game	ui/flows/addgame.go
+done	text	Emulated game	ui/flows/addgame.go
+done	text	Emulated game: a game file you play through an emulator such as Eden or Ryujinx.	ui/flows/addgame.go
+done	text	Add a game	ui/flows/addgame.go
+missing	text	Test	ui/flows/gridkey.go	SteamGridDB covers
+missing	text	Key works.	ui/flows/gridkey.go	SteamGridDB covers
+missing	text	Testing…	ui/flows/gridkey.go	SteamGridDB covers
+missing	text	SteamGridDB key saved	ui/flows/gridkey.go	SteamGridDB covers
+missing	text	SteamGridDB API key	ui/flows/gridkey.go	SteamGridDB covers
+missing	text	Paste your key	ui/flows/gridkey.go	SteamGridDB covers
+missing	text	Lets you search community covers and artwork for any game, including ones not on Steam. Get a free key at steamgriddb.com/profile/preferences/api (log in with Steam). The key is stored only on this device.	ui/flows/gridkeyhelp.go	SteamGridDB covers
+na	text	Filter…	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	In library	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Add from Steam library	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Games installed through Steam on this device. The title comes from Steam; you still set the save locations. Steam keeps launching the game — Carryover syncs around it through the launch options shown on the game page.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Reading Steam library…	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	No installed Steam games found on this device.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Games installed through Heroic on this device. Carryover starts them through Heroic, so they keep its settings; you still set the save locations.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Games installed through Heroic on this device. Carryover starts them through Heroic, so they keep its settings and Wine prefix; you still set the save locations.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Add from Heroic library	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Reading Heroic library…	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	No installed Heroic games found on this device.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Add from Lutris library	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Games installed through Lutris on this device. Carryover starts them through Lutris, so they keep their runner and Wine prefix; you still set the save locations.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Reading Lutris library…	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	No installed Lutris games found on this device.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Add from Bottles	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Programs added to your bottles on this device. Carryover starts them through Bottles, in their bottle; you still set the save locations. For a game that isn't listed, add it to its bottle's programs in Bottles, or add a PC game and pick its executable.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Reading your bottles…	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	No programs found in your bottles on this device.	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Steam can't start this game yet: add it to Steam on the game's page.	ui/flows/steam.go	Steam, Heroic, Lutris and Bottles imports
+na	text	Starting {{.Game}} in Steam…	ui/flows/steam.go	Steam, Heroic, Lutris and Bottles imports
+done	text	Cloud location saved	ui/pages/cloud/view.go	self-check; Google sign-in or a copied rclone.conf
+unchecked	text	Library sync: {{.Err}}	ui/pages/cloud/view.go
+done	text	Test connection	ui/pages/cloud/view.go	self-check; Google sign-in or a copied rclone.conf
+done	text	Connection works.	ui/pages/cloud/view.go	self-check; Google sign-in or a copied rclone.conf
+na	text	Imported {{.Names}}	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Skipped unsupported: {{.Names}}	ui/pages/cloud/view.go	one Google Drive account only
+na	text	No cloud accounts found in that file	ui/pages/cloud/view.go	one Google Drive account only
+done	text	Cloud storage	ui/pages/cloud/view.go	self-check; Google sign-in or a copied rclone.conf
+done	text	Carryover keeps your saves in your own cloud storage. Add a cloud account (or import your rclone config) and it becomes the sync location; every device then uses the same one.	ui/pages/cloud/view.go	self-check; Google sign-in or a copied rclone.conf
+na	text	— none (sync disabled) —	ui/pages/cloud/view.go	one Google Drive account only
+na	text	{{.Name}} ({{.Type}}, unsupported)	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Sync location	ui/pages/cloud/view.go	one Google Drive account only
+na	text	All devices must use the same cloud account and folder. Saves go to <folder>/games/<game>/.	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Cloud account	ui/pages/cloud/view.go	one Google Drive account only
+na	text	This provider isn't included in Carryover	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Folder	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Use this location	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Import from rclone	ui/pages/cloud/view.go	one Google Drive account only
+done	text	Import rclone.conf…	ui/pages/cloud/view.go	self-check; Google sign-in or a copied rclone.conf
+na	text	Add cloud account	ui/pages/cloud/view.go	one Google Drive account only
+na	text	No cloud accounts yet	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Add one (Google Drive, Dropbox, OneDrive, WebDAV/Nextcloud, SFTP or SMB) or import your existing rclone config.	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Cloud accounts	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Delete the cloud account “{{.Name}}” from Carryover? The files in your cloud are not touched.	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Delete the cloud account “{{.Name}}” from Carryover? It is the sync location, so syncing stops until you choose another one. The files in your cloud are not touched.	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Delete cloud account	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Active	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Unsupported	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Delete…	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Select rclone.conf	ui/pages/cloud/view.go	one Google Drive account only
+na	text	Choose storage provider	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	New {{.Provider}} account	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	Show all options	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	After you continue, your browser opens to sign in. Come back here when done.	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	Back	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	Continue	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	(default)	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	(default: {{.Value}})	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	Configuring…	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	If a browser window opened, finish signing in there.	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	Cloud account “{{.Name}}” added	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	No	ui/pages/cloud/wizard_view.go	one Google Drive account only
+na	text	Yes	ui/pages/cloud/wizard_view.go	one Google Drive account only
+done	text	Devices	ui/pages/devices/view.go
+done	text	Loading…	ui/pages/devices/view.go
+done	text	Device name (shown on other devices and in backups)	ui/pages/devices/view.go
+done	text	Device ID	ui/pages/devices/view.go
+done	text	Other devices	ui/pages/devices/view.go
+done	text	Devices with games or emulators set up in your library. Reinstalling Carryover or clearing its data makes a device start over as a new one: choose \"This is me\" on its earlier entry to take its settings back, and forget devices you no longer use.	ui/pages/devices/view.go
+done	text	No other devices.	ui/pages/devices/view.go
+done	text	Unnamed device	ui/pages/devices/view.go
+done	text	Same name as this device	ui/pages/devices/view.go
+done	text	Last change {{.When}} · games: {{.Games}} · emulators: {{.Emulators}}	ui/pages/devices/view.go
+done	text	This is me…	ui/pages/devices/view.go
+done	text	Use the settings of {{.Name}} here	ui/pages/devices/view.go
+done	text	This device takes over the game and emulator settings of {{.Name}} (where both have settings for a game, the newer ones stay), and {{.Name}} is removed from the list on every device. Saves are not touched.	ui/pages/devices/view.go
+done	text	This is me	ui/pages/devices/view.go
+done	text	This device now has the settings of {{.Name}}.	ui/pages/devices/view.go
+done	text	Forget…	ui/pages/devices/view.go
+done	text	{{.Name}} last changed its settings on {{.When}}, so it may still be in use. If you forget it, its games have to be set up on it again.	ui/pages/devices/view.go
+done	text	Forget device	ui/pages/devices/view.go
+done	text	Remove {{.Name}} and its game and emulator settings from the library on every device? Its cloud saves and backups are kept. Only forget a device you no longer use: one still in use loses its setup too.	ui/pages/devices/view.go
+done	text	Forget	ui/pages/devices/view.go
+done	text	Device forgotten	ui/pages/devices/view.go
+na	text	Wide cover	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Wide capsule, 460×215. Shown in Steam's recent games and some lists.	ui/pages/editor/artwork.go	artwork for Steam
+na	text	No wide covers for this game yet.	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Background	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Library background (hero), 1920×620. Shown at the top of the game's page in Steam.	ui/pages/editor/artwork.go	artwork for Steam
+na	text	No backgrounds for this game yet.	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Logo	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Transparent title logo drawn over the background.	ui/pages/editor/artwork.go	artwork for Steam
+na	text	No logos for this game yet.	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Icon	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Small square icon for the game in Steam's library list.	ui/pages/editor/artwork.go	artwork for Steam
+na	text	No icons for this game yet.	ui/pages/editor/artwork.go	artwork for Steam
+missing	text	Cover	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	No portrait covers for this game yet.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+na	text	Steam artwork	ui/pages/editor/artwork.go	artwork for Steam
+na	text	Written to Steam's grid folder when you add the game to Steam (or press Update Steam shortcut), so it has its images ready. The portrait cover is chosen above.	ui/pages/editor/artwork.go	artwork for Steam
+missing	text	Removed when you save.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	{{.File}} — copied when you save.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	SteamGridDB image — downloaded when you save.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Choose file…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Choose image	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Find…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Clear	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Add a SteamGridDB API key to search community artwork.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Add key…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Find artwork on SteamGridDB	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Steam app {{.ID}}	ui/pages/editor/artwork.go	a game cannot be linked to its Steam entry after it is added
+missing	text	Game name	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Search	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Searching…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Done	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	No games found.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Change game	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+missing	text	Pick an image in each tab you want, then press Done. Art by the SteamGridDB community.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+done	text	Game	ui/pages/editor/cards.go
+missing	text	Find on Steam	ui/pages/editor/cards.go	a game cannot be linked to its Steam entry after it is added
+missing	text	Unlink	ui/pages/editor/cards.go	a game cannot be linked to its Steam entry after it is added
+missing	text	No match on Steam. You can still add the game.	ui/pages/editor/cards.go	a game cannot be linked to its Steam entry after it is added
+na	text	Portrait image (600×900 works well). Also used as Steam grid art.	ui/pages/editor/cards.go	Steam artwork and launchers
+missing	text	SteamGridDB cover — downloaded when you save.	ui/pages/editor/cards.go	covers
+missing	text	Choose cover image	ui/pages/editor/cards.go	covers
+missing	text	Find cover…	ui/pages/editor/cards.go	covers
+missing	text	Add a SteamGridDB API key to search community covers.	ui/pages/editor/cards.go	covers
+na	text	Carryover	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Heroic Games Launcher	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Lutris	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Bottles	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Steam	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Steam starts the game, and Carryover syncs before and after through the game's Steam launch options (shown on the game page).	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Steam starts the game, and Carryover syncs before and after through the game's Steam launch options (shown on the game page). Steam chooses the Proton version.	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Heroic starts the game with its own settings. Pick the game's executable inside its Heroic install folder; Carryover waits for it to close, then syncs.	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Heroic starts the game with its own settings and Wine prefix. Pick the game's executable inside its Heroic install folder; Carryover waits for it to close, then syncs.	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Lutris starts the game with its own runner and Wine prefix. Pick the game's executable as set in Lutris; Carryover waits for it to close, then syncs.	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	Bottles starts the game in its bottle. Pick the game's executable (a program added to a bottle, or any .exe inside one); Carryover waits for it to close, then syncs.	ui/pages/editor/cards.go	Steam artwork and launchers
+done	text	Carryover runs the executable below. It syncs saves before the game starts and after it closes.	ui/pages/editor/cards.go
+done	text	Launch on this device	ui/pages/editor/cards.go
+later	text	Launch without an emulator	ui/pages/editor/cards.go
+na	text	Launch with	ui/pages/editor/cards.go	Steam artwork and launchers
+done	text	Executable	ui/pages/editor/cards.go
+done	text	Choose game executable	ui/pages/editor/cards.go
+na	text	{{.Game}} is installed by Heroic — it will be started through Heroic.	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	{{.Game}} is installed by Lutris — it will be started through Lutris.	ui/pages/editor/cards.go	Steam artwork and launchers
+na	text	{{.Game}} is in Bottles — it will be started through Bottles.	ui/pages/editor/cards.go	Steam artwork and launchers
+done	text	Save locations	ui/pages/editor/cards.go
+later	text	Save locations (without an emulator)	ui/pages/editor/cards.go
+missing	text	Suggest	ui/pages/editor/cards.go	save location suggestions
+missing	text	Looking…	ui/pages/editor/cards.go	save location suggestions
+done	text	Add	ui/pages/editor/cards.go
+done	text	Where the game keeps its saves on this device. Each device sets its own path.	ui/pages/editor/cards.go
+done	text	Each location is synced to its own cloud folder. Every device sets its own path for the same location — e.g. {{.Win}} on Windows and {{.Deck}} on a Steam Deck.	ui/pages/editor/cards.go
+done	text	Label	ui/pages/editor/cards.go
+done	text	Path on this device	ui/pages/editor/cards.go
+done	text	On {{.Device}}: {{.Path}}	ui/pages/editor/cards.go
+done	text	Filters	ui/pages/editor/cards.go
+done	text	Include only (globs, one per line)	ui/pages/editor/cards.go
+done	text	Exclude (globs)	ui/pages/editor/cards.go
+missing	text	No known save locations for “{{.Game}}”. Try “Find on Steam” first, or set the path yourself.	ui/pages/editor/cards.go	save location suggestions
+missing	text	Known save locations for {{.Game}}	ui/pages/editor/cards.go	save location suggestions
+missing	text	Hide	ui/pages/editor/cards.go	save location suggestions
+missing	text	None that apply to this device.	ui/pages/editor/cards.go	save location suggestions
+missing	text	found · {{.Count}} file · {{.Size}} · {{.Age}}	ui/pages/editor/cards.go	save location suggestions
+missing	text	Folder exists, no saves	ui/pages/editor/cards.go	save location suggestions
+missing	text	Not on this device	ui/pages/editor/cards.go	save location suggestions
+na	text	Microsoft Store version	ui/pages/editor/cards.go	Windows and Steam only
+na	text	Steam Cloud already syncs this for the Steam version; useful for non-Steam copies.	ui/pages/editor/cards.go	Windows and Steam only
+missing	text	From the	ui/pages/editor/cards.go	save location suggestions
+missing	text	Ludusavi manifest	ui/pages/editor/cards.go	save location suggestions
+missing	text	(PCGamingWiki).	ui/pages/editor/cards.go	save location suggestions
+missing	text	Save suggestions: {{.Err}}	ui/pages/editor/editor.go	save location suggestions
+missing	text	Found {{.Game}} saves on this device	ui/pages/editor/editor.go	save location suggestions
+na	text	Steam search failed: {{.Err}}	ui/pages/editor/editor.go	we search the game database instead
+done	text	Add game	ui/pages/editor/editor.go
+done	text	Edit game	ui/pages/editor/editor.go
+unchecked	text	Steam artwork (optional)	ui/pages/editor/editor.go
+done	text	Give the game a name to save it.	ui/pages/editor/editor.go
+later	text	Add the emulator you play it with.	ui/pages/editor/editor.go
+unchecked	text	No save location is set for this device yet. You can save anyway; the game shows “needs setup” here until you set one.	ui/pages/editor/editor.go
+later	text	Add at least one emulator, or choose “PC or Steam game”.	ui/pages/editor/editor.go
+missing	text	Cover: {{.Err}}	ui/pages/editor/editor.go	covers
+na	text	Artwork: {{.Err}}	ui/pages/editor/editor.go	artwork for Steam
+done	text	PC or Steam game	ui/pages/editor/emulators.go
+done	text	Emulator	ui/pages/editor/emulators.go
+later	text	Both	ui/pages/editor/emulators.go	emulators: put off by the owner
+done	text	How do you play it?	ui/pages/editor/emulators.go
+done	text	Carryover starts the emulator with your game file and syncs the emulator's save folder before and after.	ui/pages/editor/emulators.go
+later	text	Set up the game's own launch and saves below, and one entry per emulator you also use.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	The emulators set up for this game are removed from it when you save. Their cloud saves are kept.	ui/pages/editor/emulators.go	emulators: put off by the owner
+done	text	Carryover starts the game and syncs its save folders before and after.	ui/pages/editor/emulators.go
+later	text	Emulators	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Add each emulator you use for this game. Each keeps its own saves in the cloud.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Every emulator keeps its own save locations and its own cloud save, so progress is never mixed between emulators. The same emulator on another device shares it. The game file is asked for each emulator because its format or folder can differ; it is filled in from the first one.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	No emulators are set up on this device yet. Add the one you play this game with:	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	New emulator…	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Its own saves (recommended)	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Share the saves of {{.Emulator}}	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Cloud save	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Both emulators now read and write one cloud save. Only do this if they use the same save format, otherwise one can overwrite the other's saves. They can't be played at the same time.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	It doesn't run on this device: its game file and save locations are set up on a device it runs on.	ui/pages/editor/emulators.go	emulators: put off by the owner
+done	text	Game file / ID passed to the emulator ({rom})	ui/pages/editor/emulators.go
+done	text	Choose the game file	ui/pages/editor/emulators.go
+later	text	Path on this device: {{.Label}}	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Choose this emulator's type on the Emulators page to get save location suggestions.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	No save location is known for this game. Check the game's name, or enter the folder yourself.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	This emulator shares another emulator's saves, whose locations aren't marked as account or device save. Suggest the locations on that emulator first, or enter the path yourself.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Found on this device	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	No empty save location matches this folder. Type the folder into the right save location yourself, or fill the others first.	ui/pages/editor/emulators.go	emulators: put off by the owner
+later	text	Device save	ui/pages/editor/kindlabel.go	emulator save suggestions
+later	text	Account save	ui/pages/editor/kindlabel.go	emulator save suggestions
+na	text	Linux/macOS native	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
+na	text	Proton prefix	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
+missing	text	install folder	ui/pages/editor/kindlabel.go	save location suggestions
+na	text	Steam Cloud folder	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
+na	text	Wine prefix	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
+later	text	An emulator is set up once per device. Games you play through it pick it in their editor, and each emulator keeps its own saves in the cloud.	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	No emulators yet	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Add one, for example Eden or Ryujinx for Nintendo Switch games.	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Ready on this device	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Not set up on this device	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Used by {{.Count}} game	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Edit	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Remove from this device…	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Remove from this device	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Clear where {{.Name}} is installed on this device? It stays set up on your other devices, and games keep it and their cloud saves. Set it up again with Edit.	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Delete emulator	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Move this emulator to the trash on all devices? You can restore it from the Trash page. Games keep their saves in the cloud, but can't be launched with it until then.	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Also remove it from games and delete its cloud saves	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	Delete this emulator permanently on all devices, remove it from every game and delete the cloud saves and backups made with it? It can't be restored.	ui/pages/emulators/view.go	emulators: put off by the owner
+later	text	The cloud saves stay until you delete them. Once it is gone for good, they are listed under Trash → Leftover cloud saves.	ui/pages/emulators/view.go	emulators: put off by the owner
+done	text	{{.Device}}'s saves (copy kept on this device)	ui/pages/game/backups.go
+done	text	{{.Device}}'s local saves	ui/pages/game/backups.go
+done	text	{{.Device}}'s saves (manual backup)	ui/pages/game/backups.go
+done	text	cloud saves (replaced by {{.Device}})	ui/pages/game/backups.go
+done	text	Pin	ui/pages/game/backups.go
+done	text	pinned	ui/pages/game/backups.go
+done	text	Unpin	ui/pages/game/backups.go
+done	text	Restore	ui/pages/game/backups.go
+done	text	Cloud backups are off. A copy of this device's saves is kept here before a download replaces them.	ui/pages/game/backups.go
+done	text	The last {{.Count}} copy is kept. Turn on cloud backups in Settings to keep backups in the cloud.	ui/pages/game/backups.go
+done	text	If you keep this device's saves in a conflict, the cloud saves they replace are still backed up in the cloud (the last {{.Count}}).	ui/pages/game/backups.go
+done	text	Cloud backups are on: the last {{.Count}} backup is kept.	ui/pages/game/backups.go
+done	text	A backup is taken in the cloud whenever saves are about to be overwritten (keeping the last {{.Count}} backup).	ui/pages/game/backups.go
+done	text	Backups you make with “Back up now” are pinned. Pinned backups are never deleted automatically.	ui/pages/game/backups.go
+done	text	Backups	ui/pages/game/backups.go
+done	text	Back up now	ui/pages/game/backups.go
+done	text	Backing up…	ui/pages/game/backups.go
+na	text	Refresh	ui/pages/game/backups.go	no refresh button or file manager
+na	text	Open copies on this device	ui/pages/game/backups.go	no refresh button or file manager
+done	text	Updating backups…	ui/pages/game/backups.go
+done	text	Set up cloud storage to keep backups in the cloud.	ui/pages/game/backups.go
+done	text	Loading backups…	ui/pages/game/backups.go
+done	text	No backups yet.	ui/pages/game/backups.go
+done	text	Set up this game on this device to restore a backup.	ui/pages/game/backups.go
+done	text	Backup saved and pinned	ui/pages/game/backups.go
+done	text	Delete the backup from {{.When}}? It is shared with all your devices and can't be recovered.	ui/pages/game/backups.go
+done	text	This backup is pinned. Delete the backup from {{.When}} anyway? It is shared with all your devices and can't be recovered.	ui/pages/game/backups.go
+done	text	Delete backup	ui/pages/game/backups.go
+done	text	Backup deleted	ui/pages/game/backups.go
+done	text	Restore backup	ui/pages/game/backups.go
+done	text	Replace the saves on this device and in the cloud with the backup from {{.When}}? The saves on this device are backed up first.	ui/pages/game/backups.go
+done	text	Backup restored and uploaded	ui/pages/game/backups.go
+done	text	Last sync: {{.When}}	ui/pages/game/hero.go
+done	text	Saves changed both on this device and in the cloud. Use “Sync now” to compare them and choose which to keep.	ui/pages/game/hero.go
+done	text	The saves on this device changed after the last sync, so the game was probably played without Carryover. Use “Sync now” to upload them.	ui/pages/game/hero.go
+na	text	Play in Steam	ui/pages/game/hero.go	Steam; no file manager
+done	text	Play	ui/pages/game/hero.go
+done	text	Set up for this device	ui/pages/game/hero.go
+done	text	Sync now	ui/pages/game/hero.go
+done	text	Syncing…	ui/pages/game/hero.go
+done	text	To sync saves, set up cloud storage on the Cloud page.	ui/pages/game/hero.go
+na	text	This game is launched from Steam on this device. Use “Add to Steam” below, then start it from Steam.	ui/pages/game/hero.go	Steam; no file manager
+na	text	This game is launched from Steam on this device (Proton). Use “Add to Steam” below, then start it from Steam.	ui/pages/game/hero.go	Steam; no file manager
+done	text	Deleting…	ui/pages/game/hero.go
+missing	text	Cancel upload	ui/pages/game/hero.go	a running upload cannot be cancelled
+missing	text	Cancel and don't play	ui/pages/game/hero.go	a running upload cannot be cancelled
+na	text	Open save folder	ui/pages/game/hero.go	Steam; no file manager
+na	text	Open save folder: {{.Label}}	ui/pages/game/hero.go	Steam; no file manager
+done	text	Delete from library…	ui/pages/game/hero.go
+done	text	Delete game	ui/pages/game/hero.go
+done	text	Move {{.Game}} to the trash on all devices? You can restore it from the Trash page. Cloud saves and backups are kept.	ui/pages/game/hero.go
+done	text	Also delete its cloud saves and backups	ui/pages/game/hero.go
+done	text	Delete {{.Game}} permanently on all devices, with its cloud saves and backups (for every emulator too)? It can't be restored.	ui/pages/game/hero.go
+later	text	Without an emulator	ui/pages/game/hero.go
+later	text	Saves of	ui/pages/game/hero.go
+done	text	not set on this device	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Only {{.Patterns}}	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Skips {{.Patterns}}	ui/pages/game/saves.go	Save locations page and the game page
+done	text	+{{.Count}} more	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Saves	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Compare with cloud	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Checking…	ui/pages/game/saves.go	Save locations page and the game page
+done	text	These saves changed on this device after the last sync. Use “Sync now” to upload them.	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Set up saves for this device	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Comparing with the cloud…	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Unresolved save conflict. Compare with cloud to choose a version.	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Local and cloud saves are identical.	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Local saves are newer — they will be uploaded.	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Cloud saves are newer — they will be downloaded.	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Both changed since the last sync. Choose which to keep.	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Save conflict: choose which version to keep below	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Synced saves	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Uploaded saves	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Downloaded saves	ui/pages/game/saves.go	Save locations page and the game page
+done	text	Already up to date	ui/pages/game/saves.go	Save locations page and the game page
+done	text	No save location set there	ui/pages/game/saves.go	Save locations page and the game page
+na	text	Added to Steam. Restart Steam to see it.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Added to Steam	ui/pages/game/steam.go	Steam shortcuts
+na	text	Removed from Steam	ui/pages/game/steam.go	Steam shortcuts
+na	text	No shortcut found	ui/pages/game/steam.go	Steam shortcuts
+na	text	Updating Steam…	ui/pages/game/steam.go	Steam shortcuts
+na	text	Already own it on Steam?	ui/pages/game/steam.go	Steam shortcuts
+na	text	Paste this into the game's Steam launch options to sync around Steam's own launch:	ui/pages/game/steam.go	Steam shortcuts
+na	text	The whole game: asks which emulator to use when it starts	ui/pages/game/steam.go	Steam shortcuts
+na	text	Only {{.Emulator}}	ui/pages/game/steam.go	Steam shortcuts
+na	text	Shortcut for	ui/pages/game/steam.go	Steam shortcuts
+na	text	Detecting Steam…	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam was not found on this device.	ui/pages/game/steam.go	Steam shortcuts
+na	text	In Steam on this device	ui/pages/game/steam.go	Steam shortcuts
+na	text	Change…	ui/pages/game/steam.go	Steam shortcuts
+na	text	Add {{.Game}} to Steam as a non-Steam game. Steam launches it through Carryover, so saves sync automatically before and after every session — also in Big Picture Mode.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Add {{.Game}} to Steam as a non-Steam game. Steam launches it through Carryover, so saves sync automatically before and after every session — also in Steam Deck Game Mode.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam account	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam shows one game. When it starts, Carryover asks which emulator to use and, after a few seconds, starts the one you played last.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam runs Carryover, which starts the game through Heroic Games Launcher, so it keeps Heroic's settings.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam runs Carryover, which starts the game through Heroic Games Launcher, so it keeps Heroic's settings and Wine prefix. Don't force a Proton version on this shortcut.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam runs Carryover, which starts the game through Lutris, so it keeps Lutris's runner and Wine prefix. Don't force a Proton version on this shortcut.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam runs Carryover, which starts the game through Bottles, in the game's bottle. Don't force a Proton version on this shortcut.	ui/pages/game/steam.go	Steam shortcuts
+na	text	Run Carryover (it starts the game)	ui/pages/game/steam.go	Steam shortcuts
+na	text	Run the game exe, wrapped by Carryover (pick Proton in Steam)	ui/pages/game/steam.go	Steam shortcuts
+na	text	Run the game, wrapped by Carryover	ui/pages/game/steam.go	Steam shortcuts
+na	text	Shortcut type	ui/pages/game/steam.go	Steam shortcuts
+na	text	After adding, open the shortcut's Properties → Compatibility in Steam and force a Proton version. Its save prefix is available as {{.Token}}.	ui/pages/game/steam.go	Steam shortcuts
+na	text	After adding, open the shortcut's Properties → Compatibility in Steam and force a Proton version. Its save prefix is available as {{.Token}} (app id {{.AppID}}).	ui/pages/game/steam.go	Steam shortcuts
+na	text	Add to Steam	ui/pages/game/steam.go	Steam shortcuts
+na	text	Update Steam shortcut	ui/pages/game/steam.go	Steam shortcuts
+na	text	Steam is running — restart it after adding so it picks up the change.	ui/pages/game/steam.go	Steam shortcuts
+done	text	Game not found.	ui/pages/game/view.go
+done	text	Restoring backup…	ui/pages/game/view.go
+missing	text	Sync cancelled. Files already transferred are kept; the next sync continues.	ui/pages/game/view.go	a running sync cannot be cancelled
+missing	text	Cancelling…	ui/pages/game/view.go	a running sync cannot be cancelled
+done	text	Sort by name	ui/pages/library/view.go
+done	text	Sort by last sync	ui/pages/library/view.go
+done	text	Library	ui/pages/library/view.go
+done	text	Sync all	ui/pages/library/view.go
+missing	text	Cancel sync	ui/pages/library/view.go	Sync all cannot be cancelled
+missing	text	Synced {{.Done}} of {{.Total}}	ui/pages/library/view.go	Sync all shows no count
+done	text	Search…	ui/pages/library/view.go
+done	text	Clear search	ui/pages/library/view.go
+done	text	Sort	ui/pages/library/view.go
+done	text	All ({{.Count}})	ui/pages/library/view.go
+done	text	Ready to play ({{.Count}})	ui/pages/library/view.go
+done	text	Needs attention ({{.Count}})	ui/pages/library/view.go
+done	text	Show all games	ui/pages/library/view.go
+done	text	No games yet	ui/pages/library/view.go
+done	text	Add a game, tell Carryover where its saves live on this device, and it will keep them in sync through your cloud storage every time you play — from here or from Steam.	ui/pages/library/view.go
+done	text	Add your first game	ui/pages/library/view.go
+done	text	Set up cloud storage	ui/pages/library/view.go
+done	text	No games match “{{.Query}}”.	ui/pages/library/view.go
+done	text	No game can be played on this device yet. Set one up to play it here.	ui/pages/library/view.go
+done	text	Nothing needs attention.	ui/pages/library/view.go
+missing	text	{{.Count}} game has not been synced yet.	ui/pages/library/view.go	games never synced are not counted as needing attention
+missing	text	Set up	ui/pages/library/view.go	the library lists only games set up here; others are reached through Add game
+done	text	Starting…	ui/pages/session/view.go
+done	text	Sync saves	ui/pages/session/view.go
+done	text	Upload saves	ui/pages/session/view.go
+na	text	Add Carryover to Steam as a non-Steam game to open it from Big Picture Mode and use it with a controller. Its library artwork is set too.	ui/pages/settings/steamcard.go	Steam
+na	text	Add Carryover to Steam as a non-Steam game to open it from Steam Deck Game Mode and use it with a controller. Its library artwork is set too.	ui/pages/settings/steamcard.go	Steam
+na	text	Add Carryover to Steam	ui/pages/settings/steamcard.go	Steam
+done	text	Updates	ui/pages/settings/updates.go
+na	text	Update channel	ui/pages/settings/updates.go	our own updater: no channels
+na	text	Stable	ui/pages/settings/updates.go	our own updater: no channels
+na	text	Only finished releases.	ui/pages/settings/updates.go	our own updater: no channels
+na	text	Also alpha, beta and release candidate builds. They get new features first and may have bugs.	ui/pages/settings/updates.go	our own updater: no channels
+unchecked	text	Check for updates automatically	ui/pages/settings/updates.go
+done	text	Carryover tells you when there is a new version. It never installs one without asking.	ui/pages/settings/updates.go
+na	text	Development builds don't update themselves.	ui/pages/settings/updates.go	our own updater: no channels
+done	text	View update	ui/pages/settings/updates.go
+done	text	Check for updates	ui/pages/settings/updates.go
+done	text	backups to keep must be a number from 1 to 100	ui/pages/settings/view.go	our names differ
+na	text	System	ui/pages/settings/view.go	no themes or languages
+done	text	Settings	ui/pages/settings/view.go	our names differ
+na	text	Appearance	ui/pages/settings/view.go	no themes or languages
+na	text	Theme	ui/pages/settings/view.go	no themes or languages
+na	text	Dark	ui/pages/settings/view.go	no themes or languages
+na	text	Light	ui/pages/settings/view.go	no themes or languages
+na	text	Language	ui/pages/settings/view.go	no themes or languages
+na	text	Restart Carryover to apply the language.	ui/pages/settings/view.go	no themes or languages
+missing	text	Back up saves to the cloud before they're overwritten	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
+missing	text	Keeps older versions of your saves in the cloud, so a sync that went wrong can be undone. Makes syncing a little slower.	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
+missing	text	Backups to keep per game (1–100)	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
+missing	text	Older backups are deleted once there are more than this; pinned backups are always kept.	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
+done	text	Each backup is a zip uploaded before a sync replaces saves, so syncing gets slower, especially after playing.	ui/pages/settings/view.go	our names differ
+done	text	Before a download replaces this device's saves, a copy is kept on this device instead.	ui/pages/settings/view.go	our names differ
+done	text	Copies to keep per game (1–100)	ui/pages/settings/view.go	our names differ
+done	text	Older copies are deleted once there are more than this.	ui/pages/settings/view.go	our names differ
+missing	text	Library sharing	ui/pages/settings/view.go	Carryover's "syncLibrary" setting is not read
+missing	text	Share the game library between devices through the cloud	ui/pages/settings/view.go	Carryover's "syncLibrary" setting is not read
+missing	text	When enabled, games added on one device appear on the others; each device only needs to set its own paths.	ui/pages/settings/view.go	Carryover's "syncLibrary" setting is not read
+missing	text	Upload cover art and artwork to the cloud	ui/pages/settings/view.go	covers
+missing	text	Covers and artwork always stay on this device. When this is on they are also uploaded to the cloud, so every device shows the same images; when off, this device neither uploads nor downloads them.	ui/pages/settings/view.go	covers
+missing	text	Cover art	ui/pages/settings/view.go	covers
+missing	text	SteamGridDB API key (optional)	ui/pages/settings/view.go	covers
+na	text	Development build	ui/pages/settings/view.go
+na	text	All releases	ui/pages/settings/view.go
+done	text	Version {{.Version}}	ui/pages/settings/view.go
+na	text	Release notes	ui/pages/settings/view.go
+done	text	About Carryover	ui/pages/settings/view.go
+na	text	Commit {{.Commit}}	ui/pages/settings/view.go
+na	text	Commit {{.Commit}}, with uncommitted changes	ui/pages/settings/view.go
+missing	text	Source code	ui/pages/settings/view.go	About has no source code link
+done	text	Open logs folder	ui/pages/settings/view.go
+done	text	When reporting a problem, attach carryover.log from this folder (and carryover.1.log if it happened a while ago).	ui/pages/settings/view.go
+done	text	Trash	ui/pages/trash/view.go
+done	text	Deleted games and emulators stay here for {{.Days}} days and can be restored with all their settings. Their cloud saves are not touched unless you delete them too.	ui/pages/trash/view.go
+done	text	Trash is empty	ui/pages/trash/view.go
+done	text	Looking in the cloud…	ui/pages/trash/view.go
+done	text	Restored	ui/pages/trash/view.go
+done	text	Games	ui/pages/trash/view.go
+later	text	Also delete the cloud saves made with it	ui/pages/trash/view.go	emulators
+done	text	Deleted {{.When}} · settings kept until {{.Until}}	ui/pages/trash/view.go
+done	text	Delete permanently…	ui/pages/trash/view.go
+done	text	Delete permanently	ui/pages/trash/view.go
+done	text	Delete {{.Name}} permanently? It can't be restored any more. Its cloud saves and backups are kept.	ui/pages/trash/view.go
+done	text	Delete {{.Name}} permanently together with its cloud saves and backups? This cannot be undone.	ui/pages/trash/view.go
+done	text	The cloud saves stay and are listed under Leftover cloud saves below until you delete them.	ui/pages/trash/view.go
+done	text	Leftover cloud saves	ui/pages/trash/view.go
+done	text	Cloud saves that no game in your library uses.	ui/pages/trash/view.go
+done	text	Saves and backups in your cloud that no game in the library uses, for example after a game was deleted for good or an emulator was removed from it. Restore one to add it back to the library, or delete it to free the space.	ui/pages/trash/view.go
+done	text	Set up cloud storage to look for them.	ui/pages/trash/view.go
+done	text	Nothing left over.	ui/pages/trash/view.go
+done	text	Leftover cloud saves ({{.Count}})	ui/pages/trash/view.go
+done	text	Unknown game	ui/pages/trash/view.go
+later	text	Unknown emulator	ui/pages/trash/view.go	emulators
+done	text	{{.Count}} files, {{.Size}} · last synced {{.When}} · {{.Backups}} backups	ui/pages/trash/view.go
+done	text	Restored. Set where its saves are on this device, then sync.	ui/pages/trash/view.go
+done	text	Delete cloud saves	ui/pages/trash/view.go
+done	text	Permanently delete the cloud saves and backups of {{.Name}}? This cannot be undone.	ui/pages/trash/view.go
+later	text	Choose how to play. The highlighted one is the one you played last.	ui/prompts/emulator.go	emulators: put off by the owner
+later	text	Choose how to play. The highlighted one starts by itself when the countdown ends.	ui/prompts/emulator.go	emulators: put off by the owner
+later	text	Starting with {{.Emulator}} in {{.Count}} second	ui/prompts/emulator.go	emulators: put off by the owner
+later	text	Stop countdown	ui/prompts/emulator.go	emulators: put off by the owner
+done	text	Save conflict — {{.Game}}	ui/prompts/queue.go
+done	text	Decide later	ui/prompts/queue.go
+missing	text	Skip sync and play	ui/prompts/queue.go	in a conflict there is no "skip sync and play"
+done	text	Play {{.Game}}	ui/prompts/queue.go
+done	text	{{.Game}} is being played elsewhere	ui/prompts/queue.go
+done	text	{{.Device}} started playing at {{.Time}}. If you play here too, you may get a save conflict when both devices upload.	ui/prompts/queue.go
+done	text	Play anyway	ui/prompts/queue.go
+done	text	Could not sync before playing	ui/prompts/queue.go
+done	text	You can play offline; your saves will be uploaded next time sync succeeds.	ui/prompts/queue.go
+done	text	Play offline	ui/prompts/queue.go
+done	text	Could not upload saves	ui/prompts/queue.go
+done	text	Your saves are safe on this device and will upload on the next sync.	ui/prompts/queue.go
+done	text	OK	ui/prompts/queue.go
+done	text	Choose	ui/prompts/queue.go
+done	text	Confirm	ui/prompts/queue.go
+done	text	Saves changed both on this device and in the cloud since the last sync. Choose which to keep. The other version is stored as a backup, so nothing is lost.	ui/prompts/queue.go
+na	text	Press the Steam or Xbox button + X for Steam's keyboard.	ui/shell/gamepad.go	Steam
+na	text	{{.Game}}: saves uploaded after Steam closed the game.	ui/shell/noticetext.go	Steam
+na	text	{{.Game}}: saves changed here and on another device. Open Carryover to choose which to keep.	ui/shell/noticetext.go	Steam
+na	text	{{.Game}}: saves were not uploaded after Steam closed the game: no internet connection. They upload on the next sync.	ui/shell/noticetext.go	Steam
+na	text	{{.Game}}: saves could not be uploaded after Steam closed the game: {{.Err}}	ui/shell/noticetext.go	Steam
+done	text	Offline — library not synced	ui/shell/run.go
+unchecked	text	Close Carryover?	ui/shell/shell.go	quitting while a sync runs
+unchecked	text	A game is still running or a sync is in progress. If you close Carryover now, its saves won't be uploaded until the next sync, and your other devices may keep showing the game as being played.	ui/shell/shell.go	quitting while a sync runs
+unchecked	text	Keep open	ui/shell/shell.go	quitting while a sync runs
+unchecked	text	Close anyway	ui/shell/shell.go	quitting while a sync runs
+done	text	Exit	ui/shell/shell.go
+done	text	No cloud configured	ui/shell/shell.go
+missing	text	Syncing {{.Done}} of {{.Total}}	ui/shell/shell.go	Sync all shows no count
+done	text	Playing {{.Game}}	ui/shell/shell.go
+done	text	Select	ui/shell/shell.go
+done	text	Section	ui/shell/shell.go
+done	text	Sync	ui/shell/shell.go
+done	text	Scroll	ui/shell/shell.go
+na	text	Full screen	ui/shell/shell.go
+missing	text	Sync cancelled after {{.Count}} game	ui/shell/shell.go	Sync all cannot be cancelled
+done	text	Offline — nothing synced	ui/shell/shell.go
+missing	text	Synced {{.Count}} game	ui/shell/shell.go	Sync all shows no count
+done	text	Updated to version {{.Version}}	ui/shell/update.go	our own updater
+unchecked	text	Version {{.Version}} wasn't installed. Try updating again.	ui/shell/update.go
+done	text	Carryover {{.Version}} is available	ui/shell/update.go	our own updater
+done	text	Downloading update…	ui/shell/update.go	our own updater
+done	text	Update ready to install	ui/shell/update.go	our own updater
+done	text	Restart to finish updating	ui/shell/update.go	our own updater
+done	text	Update available: {{.Version}}	ui/shell/update.go	our own updater
+na	text	Carryover couldn't restart: {{.Err}}	ui/shell/update.go
+na	text	{{.Count}} game needs attention	ui/ui.go
+na	field	Progress.bytes	internal/cloudsync/cloud/client.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Progress.totalBytes	internal/cloudsync/cloud/client.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Progress.transfers	internal/cloudsync/cloud/client.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Remote.name	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Remote.type	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Remote.supported	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Remote.incomplete	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.name	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.help	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.default	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.required	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.isPassword	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.exclusive	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.examples	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ProviderOption.provider	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	OptionExample.value	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	OptionExample.help	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Provider.type	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Provider.description	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Provider.oauth	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Provider.options	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.done	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.state	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.name	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.help	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.default	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.required	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.isPassword	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.exclusive	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.isBool	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.examples	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.error	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Question.errorMsg	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ImportResult.imported	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ImportResult.skipped	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+na	field	ImportResult.replaced	internal/cloudsync/cloud/config.go	messages between Carryover's own screens, not stored in the cloud
+done	field	Backup.name	internal/cloudsync/syncer/backup.go
+done	field	Backup.time	internal/cloudsync/syncer/backup.go
+done	field	Backup.deviceName	internal/cloudsync/syncer/backup.go
+done	field	Backup.kind	internal/cloudsync/syncer/backup.go
+done	field	Backup.pinned	internal/cloudsync/syncer/backup.go
+done	field	Backup.local	internal/cloudsync/syncer/backup.go
+na	field	Event.gameId	internal/cloudsync/syncer/engine.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Event.phase	internal/cloudsync/syncer/engine.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Event.message	internal/cloudsync/syncer/engine.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Event.msg	internal/cloudsync/syncer/engine.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Event.bytes	internal/cloudsync/syncer/engine.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Event.totalBytes	internal/cloudsync/syncer/engine.go	messages between Carryover's own screens, not stored in the cloud
+na	field	Plan.action	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	Plan.local	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	Plan.remote	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	Plan.hasRemote	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+done	field	Lock.device	internal/cloudsync/syncer/engine.go
+done	field	Lock.deviceName	internal/cloudsync/syncer/engine.go
+done	field	Lock.since	internal/cloudsync/syncer/engine.go
+na	field	State.lastSynced	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	State.lastSyncAt	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	State.lastAction	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	State.conflict	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	State.lastError	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+na	field	State.lastErrorMsg	internal/cloudsync/syncer/engine.go	Carryover's own working and local state
+done	field	FileInfo.size	internal/cloudsync/syncer/manifest.go
+done	field	FileInfo.sha256	internal/cloudsync/syncer/manifest.go
+done	field	FileInfo.mtime	internal/cloudsync/syncer/manifest.go
+done	field	FileInfo.storedSize	internal/cloudsync/syncer/manifest.go
+done	field	Manifest.format	internal/cloudsync/syncer/manifest.go
+done	field	Manifest.revision	internal/cloudsync/syncer/manifest.go
+done	field	Manifest.device	internal/cloudsync/syncer/manifest.go
+done	field	Manifest.deviceName	internal/cloudsync/syncer/manifest.go
+done	field	Manifest.time	internal/cloudsync/syncer/manifest.go
+done	field	Manifest.files	internal/cloudsync/syncer/manifest.go
+na	field	Summary.files	internal/cloudsync/syncer/manifest.go	Carryover's own working and local state
+na	field	Summary.bytes	internal/cloudsync/syncer/manifest.go	Carryover's own working and local state
+na	field	Summary.storedBytes	internal/cloudsync/syncer/manifest.go	Carryover's own working and local state
+na	field	Summary.newest	internal/cloudsync/syncer/manifest.go	Carryover's own working and local state
+na	field	Summary.deviceName	internal/cloudsync/syncer/manifest.go	Carryover's own working and local state
+na	field	Summary.time	internal/cloudsync/syncer/manifest.go	Carryover's own working and local state
+done	field	Device.name	internal/library/devices.go
+done	field	Device.platform	internal/library/devices.go
+done	field	Device.updatedAt	internal/library/devices.go
+done	field	Device.forgottenAt	internal/library/devices.go
+done	field	DeviceInfo.id	internal/library/devices.go
+done	field	DeviceInfo.name	internal/library/devices.go
+done	field	DeviceInfo.platform	internal/library/devices.go
+done	field	DeviceInfo.lastSeen	internal/library/devices.go
+done	field	DeviceInfo.games	internal/library/devices.go
+done	field	DeviceInfo.emulators	internal/library/devices.go
+done	field	SaveSlot.key	internal/library/library.go
+done	field	SaveSlot.label	internal/library/library.go
+done	field	SaveSlot.include	internal/library/library.go
+done	field	SaveSlot.exclude	internal/library/library.go
+done	field	DeviceConfig.deviceName	internal/library/library.go
+done	field	DeviceConfig.paths	internal/library/library.go
+done	field	DeviceConfig.exe	internal/library/library.go
+done	field	DeviceConfig.args	internal/library/library.go
+done	field	DeviceConfig.workDir	internal/library/library.go
+done	field	DeviceConfig.env	internal/library/library.go
+done	field	DeviceConfig.waitProcess	internal/library/library.go
+done	field	DeviceConfig.launchMode	internal/library/library.go
+na	field	DeviceConfig.steamAppId	internal/library/library.go	Steam
+done	field	DeviceConfig.emulators	internal/library/library.go
+later	field	DeviceConfig.lastEmulator	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+done	field	DeviceConfig.updatedAt	internal/library/library.go
+later	field	EmulatorConfig.rom	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorConfig.paths	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+na	field	EmulatorConfig.steamAppId	internal/library/library.go	Steam
+later	field	GameEmulator.emulatorId	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	GameEmulator.slots	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	GameEmulator.shareWith	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorDevice.exe	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorDevice.args	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorDevice.workDir	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorDevice.env	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorDevice.waitProcess	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorDevice.dataDir	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	EmulatorDevice.updatedAt	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.id	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.name	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.preset	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.platforms	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.devices	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.deleted	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.deletedAt	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.createdAt	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+later	field	Emulator.updatedAt	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
+done	field	Game.id	internal/library/library.go
+done	field	Game.name	internal/library/library.go
+missing	field	Game.cover	internal/library/library.go	covers: kept in the file, never read
+missing	field	Game.art	internal/library/library.go	covers: kept in the file, never read
+done	field	Game.storeAppId	internal/library/library.go
+done	field	Game.slots	internal/library/library.go
+done	field	Game.emulators	internal/library/library.go
+done	field	Game.devices	internal/library/library.go
+done	field	Game.deleted	internal/library/library.go
+done	field	Game.deletedAt	internal/library/library.go
+done	field	Game.createdAt	internal/library/library.go
+done	field	Game.updatedAt	internal/library/library.go
+done	field	Catalog.version	internal/library/library.go
+done	field	Catalog.games	internal/library/library.go
+done	field	Catalog.emulators	internal/library/library.go
+done	field	Catalog.devices	internal/library/library.go
+done	change	0.8.2: Settings sets how many copies of a game's saves are kept on this device (1–100, 5 by default), on the desktop and on Android. These are the copies taken before a download replaces your saves while cloud backups are off.	CHANGELOG.md
+done	change	0.8.2: Devices have a page of their own. On the desktop it is **Devices** in the sidebar, which holds this device's name and ID and the list of your other devices (**This is me**, **Forget**), so Settings no longer shows them. On Android, **Settings → Devices** opens a page with this device's name and the other devices, instead of a dialog.	CHANGELOG.md
+done	change	0.8.2: **This is me** is offered only for a device on the same system as this one (Android for a phone, Windows for a Windows PC, and so on), and only such a device is marked "Same name as this device": a device on another system keeps its saves in other folders, so its settings can't be this device's. Other devices can still be forgotten.	CHANGELOG.md
+done	change	0.8.2: Forgetting a device that changed its settings in the last 30 days warns first that it may still be in use: if it is, its games have to be set up on it again.	CHANGELOG.md
+done	change	0.8.2: A game whose save location has no folder set on this device yet starts anyway, without syncing, instead of failing. This is common for a new game on Linux, where Proton creates the save folder only once the game has run.	CHANGELOG.md	a game is added here only with its folder
+na	change	0.8.2: A game started from a Steam shortcut that wraps it (`carryover run … -- %command%`) runs in the shortcut's "Start In" folder. Under Proton it ran in a folder of Steam's tools, so games that load their files from their own folder failed to start.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.2: In Steam Deck Game Mode, the Carryover window of a game started from a Steam shortcut now shows while it syncs before and after the game. The screen stayed black until the sync was done.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.2: On Windows and macOS, the Steam shortcut options, the game page, the game editor and the Heroic import no longer mention Proton or Wine prefixes, which matter only on Linux.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.2: The Steam cards on the game page and in Settings mention Steam Deck Game Mode only on a Steam Deck, and Big Picture Mode on other devices.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.2: The Backups card on the game page no longer repeats its summary when its details are opened.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: The desktop app shows how many games have a save conflict or a failed sync as a number on its taskbar button, Dock icon or launcher entry, so you see it while a game is in front.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: On the desktop library, hovering a game's name shows it in full when it is too long for the tile.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: The desktop app moved to MyGo 0.11.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: The desktop app now calls a connection to your cloud a **cloud account**, as the Android app does, instead of a "remote".	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: On the desktop Cloud page, deleting an account moved into its row's **⋯** menu, so a red button no longer sits on every row.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: Adding a cloud account on desktop shows readable field names, such as **Host**, with the explanation under them, instead of "host * — SSH host to connect to.".	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: Text is easier to read: on desktop, text on blue buttons is dark in the dark theme, as on Android, and in the light theme the status colors and gray text (and on desktop blue text) are darker.	CHANGELOG.md	desktop, Android or Steam only
+done	change	0.8.1: On the desktop, a game without a cover now shows its initials on a color of its own, the same as on Android, instead of a gray box with one letter.	CHANGELOG.md
+na	change	0.8.1: On the desktop, long folder paths are cut in the middle, so you still see the folder's name, and hovering one shows it in full.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: On the desktop Cloud page, **Use this location** is off until you change something, and **Add cloud account** is no longer blue once you have an account.	CHANGELOG.md	desktop, Android or Steam only
+unchecked	change	0.8.1: On Android, a game that can't be played on this device yet starts with a **Set up** button, and **Sync now** says why it is off without a cloud account. **Back** and the menu stay in place while you scroll a game's page.	CHANGELOG.md
+unchecked	change	0.8.1: The desktop game page says at the top when a game has a save conflict and how to settle it, and says why **Sync now** is off without cloud storage. A game that needs setup has one setup button instead of two, and **Add to Steam** no longer competes with **Play**. The emulator list drops the icon every emulator shared.	CHANGELOG.md
+na	change	0.8.1: On Windows and macOS, the click that brings Carryover back to the front from behind a game only activates the window, so it no longer also presses **Play** or **Sync** under the pointer.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: The desktop app now follows your system's larger text size (Windows and Linux) and high contrast setting, as far as the window's size allows. The session window opened from Steam follows only in full screen.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: On Android, settings explanations are no longer cut off with large system text.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: On Android, the library shows fewer, wider covers with large system text, so game names and statuses are no longer cut to a few letters.	CHANGELOG.md	desktop, Android or Steam only
+done	change	0.8.1: An expired or revoked cloud sign-in now says what to do, instead of showing an error that asks you to run rclone.	CHANGELOG.md
+na	change	0.8.1: A wrong user name or password for WebDAV, SFTP or SMB now says what to do, instead of "401 Unauthorized" or the server's own words. Errors from reading cloud saves no longer mention a "manifest".	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.1: Screen readers now announce desktop text fields by their label, not by the example text in them.	CHANGELOG.md	desktop, Android or Steam only
+done	change	0.8.1: In a small window, long dialogs such as the game import lists no longer push their buttons out of the window. The list scrolls in the room that is left. The game editor's list of path tokens now scrolls too, so its last entries can be reached.	CHANGELOG.md
+done	change	0.8.1: On Android, the save conflict now shows when each side last changed and marks the newer one, as on desktop. The two **Keep** buttons look alike, and the text says that a backup of the replaced saves is kept.	CHANGELOG.md
+done	change	0.8.1: On Android, when a game starts without a network, the notification shown while you play now says that nothing was synced first. It used to say only that your saves upload when you leave, and the offline message was hidden behind the game.	CHANGELOG.md
+done	change	0.8.1: On Android, backups are listed with their date and time. Several could all read "just now".	CHANGELOG.md
+done	change	0.8.1: With a D-pad or controller, you can now see which button is selected. On Android every button shows a clear focus ring, and on desktop the ring on a blue button, such as **Keep cloud saves**, is white (near black in the light theme) instead of the same blue. On Android, dialogs that replace or delete something start on **Cancel** or **Decide later**; before, one press down and confirm in a save conflict could replace the cloud saves.	CHANGELOG.md
+na	change	0.8.1: The window Steam opens no longer shows **Upload saves** as done when your saves weren't uploaded (you were offline, cancelled the upload or left a conflict open). It marks that step with a warning and stays open long enough to read why.	CHANGELOG.md	desktop, Android or Steam only
+done	change	0.8.1: Keeping this device's saves in a conflict now always backs up the cloud saves they replace, also with cloud backups off (the last 5 per game). Before, the dialog said the other version was backed up, but with backups off (the default) it wasn't. This takes a little longer, as the cloud saves are downloaded first.	CHANGELOG.md
+missing	change	0.8.1: **Needs attention** no longer says every game is synced when some have never been synced. It now says how many.	CHANGELOG.md	games never synced are not counted as needing attention
+missing	change	0.8.1: In a save conflict where this device has no saves left, the button that would delete the cloud saves now says so and is red, instead of **Keep this device's saves**. The warning, now on Android too, says that your other devices also delete their saves the next time they sync.	CHANGELOG.md	a conflict with no saves on this device still offers "Keep this device"
+later	change	0.8.1: On Android, a game that needs an app chosen says **Needs setup** in the library instead of **Not synced**.	CHANGELOG.md	emulators
+na	change	0.8.1: On Android, the **Add game** button shrinks while you scroll, so it covers less of the game names.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.0: Animations on the desktop. Pages, covers, dialogs, lists and notifications fade or slide in, and the sidebar's marker moves to the page you open. With a controller, the focus ring fades from one button to the next. If your system asks apps for less motion, Carryover only fades.	CHANGELOG.md	desktop, Android or Steam only
+missing	change	0.8.0: Comparing a game's saves with the cloud, and the save conflict dialog, now also show how much space the compressed saves take in the cloud.	CHANGELOG.md	cloud size of compressed saves is not shown
+na	change	0.8.0: Animations on Android. A game's cover flies from the library to the game's page and back, pages slide forward and back, and library tiles, badges, cards and progress bars change smoothly. Turning animations off in Android turns these off too.	CHANGELOG.md	desktop, Android or Steam only
+missing	change	0.8.0: Cloud saves are stored compressed, each save file on its own, so they take less space and upload faster: on real saves from 6% (already compressed by the game) to over 99%. A sync still uploads only the files that changed. Each game's cloud folder is uploaded once in full the next time its saves change, and the old cloud files are then removed, which can take a few minutes for a game with many files. **Update all your devices to 0.7.0 or later.** Version 0.6.0 and older can't download compressed saves and show a sync error; the save files on that device are not changed. Don't keep retrying there: each try, including starting the game, makes another backup and deletes the oldest ones (cloud backups if they are on, otherwise the copies kept on that device). Pin the cloud backups you want to keep before you update any device to this version. On an outdated device, don't choose to keep its saves in a conflict unless you want them to replace the cloud's.	CHANGELOG.md	we read compressed saves but do not compress what we write
+na	change	0.8.0: While a notification is showing, Carryover no longer redraws the whole window every frame to count it down.	CHANGELOG.md	desktop, Android or Steam only
+unchecked	change	0.8.0: On Android, going back to a page now finds it as you left it: the library keeps its place, your search and your filter.	CHANGELOG.md
+na	change	0.8.0: On the desktop, "Add a game" now explains only the choice you're pointing at, or have selected with a controller, instead of showing every description at once.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.0: On the desktop, "Add a game" shows the Steam, Heroic and Lutris logos, and cloud setup shows the Google Drive and Dropbox logos.	CHANGELOG.md	desktop, Android or Steam only
+na	change	0.8.0: On the desktop, Carryover's logo in the sidebar now has a light version for the light theme.	CHANGELOG.md	desktop, Android or Steam only
+done	change	0.8.0: On the desktop, short button labels could be cut off for no reason, such as "Dark" showing as "Da…" under Settings → Appearance.	CHANGELOG.md
+unchecked	change	0.8.0: On Android, a game's cover or background changed while its page was open now shows right away.	CHANGELOG.md
+later	change	0.8.0: In the "how to play" prompt, the last played choice no longer looks focused after you move to another one, and the text no longer says it will start by itself once the countdown stops.	CHANGELOG.md	emulators
+na	change	0.8.0: The window that opens when you start a game from Steam hides the game's name and sync steps while a question is on screen, instead of showing them half covered by it.	CHANGELOG.md	desktop, Android or Steam only
+done	change	0.8.0: A sync that kept failing could delete your older backups, or the copies of your saves kept on this device: each try made a new one and removed the oldest. Old ones are now removed only after a sync or restore works, and a failed download that didn't change your saves no longer leaves a new copy behind.	CHANGELOG.md
+done	change	0.8.0: Restoring the oldest cloud backup could fail with "object not found" once you had as many backups as are kept: it was deleted before it could be read.	CHANGELOG.md
+na	change	0.8.0: On the desktop, a game could stay marked "Not uploaded" after the window Steam opens had uploaded its saves. Carryover now notices the upload when you switch back to it.	CHANGELOG.md	desktop, Android or Steam only
+done	change	0.8.0: When Dropbox or another cloud service had a server error, a sync failed at once and showed the whole error web page. Carryover now tries again a few times, and then shows a short message.	CHANGELOG.md
+na	change	0.8.0: On the desktop, a long sync error could push the dialog's buttons out of the window.	CHANGELOG.md	desktop, Android or Steam only

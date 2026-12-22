@@ -6,6 +6,7 @@ These apps (Switch, Linux handheld) are **clients of Carryover** (github.com/akf
 1. **Look up how Carryover does it, first, and say what you found** (in your reply and in the code comment): `sh tools/upstream-lookup.sh <word>` (their pages, services, docs, changelog; `-f` prints the matching files). The checkout is `~/.cache/carryover-upstream`; `sh tools/upstream-check.sh` updates it and shows what changed since our pin.
 2. **Follow it**: same words, same place in the UI, same stored fields in the shared library (`library.json`, devices, launch, slots), same behaviour. Reuse their model; our screens are a small version of their desktop UI (D-pad and 480x320 friendly), not a new design.
 3. **If it cannot be the same** (no mouse, a console's rules, memory limits of the Switch job), differ as little as possible and write the difference in `PARITY.md` > "Where we differ from Carryover, and why" **in the same change**.
+3b. When you add something the parity list marks missing, change its mark in `parity/carryover.tsv` in the same change.
 4. If Carryover has no such thing, ask the owner before inventing it. Never invent cloud-format features Carryover lacks.
 5. Anything we store for a game that Carryover also stores (launch, paths, slots, devices) goes **into the shared library too**, so every device and Carryover's own apps see it.
 

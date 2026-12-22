@@ -84,6 +84,11 @@ if [ "$MODE" != "quick" ] && command -v docker >/dev/null 2>&1; then
   report hh_sim
 fi
 
+if [ -d "${UPSTREAM_DIR:-$HOME/.cache/carryover-upstream}/.git" ]; then
+  echo "== parity list: every entry from the Carryover we follow is marked"
+  python3 tools/parity.py check || FAILED=1
+fi
+
 echo "== recipes match the drafts everywhere"
 if sh tools/sync-recipes.sh check; then :; else FAILED=1; fi
 
