@@ -78,7 +78,8 @@ namespace gssui
                         case State::Working: return can_cancel(m) && !cancelling() ? std::vector<Hint>{hint(m, Key::Back, m_play ? "Cancel and don't play" : "Cancel")} : std::vector<Hint>{};
                         case State::Finishing: return can_cancel(m) && !cancelling() ? std::vector<Hint>{hint(m, Key::Back, "Cancel upload")} : std::vector<Hint>{};
                         case State::Starting: case State::Playing: return {};
-                        case State::Preview: case State::Conflict: case State::AskLock: return {hint(m, Key::Accept, "Select"), hint(m, Key::Back, "Cancel")};
+                        case State::Conflict: return {hint(m, Key::Accept, "Select"), hint(m, Key::Back, m_play ? "Skip sync and play" : "Cancel")};   // as Carryover: B is the safe answer
+                        case State::Preview: case State::AskLock: return {hint(m, Key::Accept, "Select"), hint(m, Key::Back, "Cancel")};
                         default: return {hint(m, Key::Accept, "Done")};
                     }
                 }
@@ -233,6 +234,7 @@ namespace gssui
                     if (k == Key::Left || k == Key::Up) { m_focus = std::max(0, m_focus - 1); }
                     else if (k == Key::Right || k == Key::Down) { m_focus = std::min(count - 1, m_focus + 1); }
                     else if (k == Key::Accept) { choose(ctx, m_focus); }
+                    else if (k == Key::Back && m_state == State::Conflict && m_play) { choose(ctx, 0); }
                     else if (k == Key::Back) { if (m_state == State::Preview || m_state == State::Conflict || m_state == State::Result || m_state == State::AskLock) { ctx.nav.pop(); } }
                 }
                 void hit(Ctx &ctx, int id) override

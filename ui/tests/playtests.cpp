@@ -386,12 +386,7 @@ int main()
         a.pump([&]() { return a.starts > before; }, 2500);
         check(a.starts == before, "a conflict stops the game from starting until the player chooses");
         check(a.save() == "a's version", "(setup) nothing was replaced while the prompt is up");
-        a.press(Key::Back);                                        // back out: nothing is decided and nothing starts
-        a.pump([&]() { return a.starts > before; }, 800);
-        check(a.starts == before && a.save() == "a's version" && a.app->screen_depth() == 1, "backing out of the conflict prompt changes nothing and starts nothing");
-        a.play_from_home();
-        a.pump([&]() { return a.starts > before; }, 2500);
-        a.wait(1500);
+        a.wait(1500);                      // (it takes a moment to look at both sides before it asks)
         if (const char *shots = std::getenv("PLAY_SHOTS"))
         {
             for (const auto &[w, h] : {std::pair<int, int>{480, 320}, {720, 480}})
@@ -401,7 +396,7 @@ int main()
                 write_bmp(canvas, std::string(shots) + "/play-conflict-" + std::to_string(w) + ".bmp");
             }
         }
-        a.press(Key::Accept);                                      // the prompt starts on "Skip sync and play"
+        a.press(Key::Back);                                        // B is "Skip sync and play", as in Carryover (so is A: the prompt starts on it)
         a.pump([&]() { return a.starts > before; }, 8000);
         check(a.starts == before + 1 && a.save() == "a's version" && cloud_save(cloud) == "b's version", "skip sync and play: the game starts and neither side is touched");
         a.running = false;
