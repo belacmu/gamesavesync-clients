@@ -390,8 +390,17 @@ namespace gssui
                     }
                     else if (g.ids.empty() && ctx.model.games.empty() == false && m_filter != 0)
                     {
-                        const std::string text = m_filter == 2 ? "Nothing needs attention: every game is set up and synced." : "No game is ready to play yet.";
-                        c.text(g.pad, shifted(Rect{0, g.gridTop, 0, 0}).y + f.m.u(8), text, f.m.body(), f.theme.text_dim);
+                        const std::string text = m_filter == 2 ? "Nothing needs attention." : "No game is ready to play yet.";   // Carryover's words
+                        const int top = shifted(Rect{0, g.gridTop, 0, 0}).y + f.m.u(8);
+                        c.text(g.pad, top, text, f.m.body(), f.theme.text_dim);
+                        // Nothing is wrong with a game that has never synced, but its saves are only on this device: Carryover says how many there are.
+                        int never = 0;
+                        for (const GameEntry &game : ctx.model.games) { if (game.added && game.supported && ctx.model.status_of(game.recipe.id).cloud_time <= 0) { ++never; } }
+                        if (m_filter == 2 && never > 0)
+                        {
+                            const std::string line = std::to_string(never) + (never == 1 ? " game has not been synced yet." : " games have not been synced yet.");
+                            c.text(g.pad, top + c.line_height(f.m.body()) + f.m.u(4), c.fit(line, f.m.body(), content.w - 2 * g.pad), f.m.body(), f.theme.text_dim);
+                        }
                     }
                     for (int i = 0; i <= static_cast<int>(g.ids.size()); ++i)
                     {

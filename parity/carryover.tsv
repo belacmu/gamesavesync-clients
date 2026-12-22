@@ -466,7 +466,7 @@ done	text	Set up cloud storage	ui/pages/library/view.go
 done	text	No games match “{{.Query}}”.	ui/pages/library/view.go
 done	text	No game can be played on this device yet. Set one up to play it here.	ui/pages/library/view.go
 done	text	Nothing needs attention.	ui/pages/library/view.go
-missing	text	{{.Count}} game has not been synced yet.	ui/pages/library/view.go	games never synced are not counted as needing attention
+done	text	{{.Count}} game has not been synced yet.	ui/pages/library/view.go
 missing	text	Set up	ui/pages/library/view.go	the library lists only games set up here; others are reached through Add game
 done	text	Starting…	ui/pages/session/view.go
 done	text	Sync saves	ui/pages/session/view.go
@@ -771,7 +771,7 @@ done	change	0.8.1: On Android, backups are listed with their date and time. Seve
 done	change	0.8.1: With a D-pad or controller, you can now see which button is selected. On Android every button shows a clear focus ring, and on desktop the ring on a blue button, such as **Keep cloud saves**, is white (near black in the light theme) instead of the same blue. On Android, dialogs that replace or delete something start on **Cancel** or **Decide later**; before, one press down and confirm in a save conflict could replace the cloud saves.	CHANGELOG.md
 na	change	0.8.1: The window Steam opens no longer shows **Upload saves** as done when your saves weren't uploaded (you were offline, cancelled the upload or left a conflict open). It marks that step with a warning and stays open long enough to read why.	CHANGELOG.md	desktop, Android or Steam only
 done	change	0.8.1: Keeping this device's saves in a conflict now always backs up the cloud saves they replace, also with cloud backups off (the last 5 per game). Before, the dialog said the other version was backed up, but with backups off (the default) it wasn't. This takes a little longer, as the cloud saves are downloaded first.	CHANGELOG.md
-missing	change	0.8.1: **Needs attention** no longer says every game is synced when some have never been synced. It now says how many.	CHANGELOG.md	games never synced are not counted as needing attention
+done	change	0.8.1: **Needs attention** no longer says every game is synced when some have never been synced. It now says how many.	CHANGELOG.md
 done	change	0.8.1: In a save conflict where this device has no saves left, the button that would delete the cloud saves now says so and is red, instead of **Keep this device's saves**. The warning, now on Android too, says that your other devices also delete their saves the next time they sync.	CHANGELOG.md
 later	change	0.8.1: On Android, a game that needs an app chosen says **Needs setup** in the library instead of **Not synced**.	CHANGELOG.md	emulators
 na	change	0.8.1: On Android, the **Add game** button shrinks while you scroll, so it covers less of the game names.	CHANGELOG.md	desktop, Android or Steam only
