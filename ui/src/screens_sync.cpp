@@ -5,6 +5,7 @@
 #include "nav.hpp"
 #include "play.hpp"
 
+#include <atomic>
 #include <algorithm>
 #include <memory>
 #include <mutex>
@@ -23,10 +24,10 @@ namespace gssui
         };
 
         // False if the worker was still busy (the look that came just before has not quite let go of it): the caller tries again on a later frame.
-        bool start_execute(Ctx &ctx, std::shared_ptr<GameJob> job, gss::Plan plan, gss::Resolution resolution, std::shared_ptr<ExecuteShared> shared)
+        bool start_execute(Ctx &ctx, std::shared_ptr<GameJob> job, gss::Plan plan, gss::Resolution resolution, std::shared_ptr<ExecuteShared> shared, std::shared_ptr<std::atomic<bool>> cancel)
         {
             Model *model = &ctx.model;
-            return ctx.worker.start([model, job, plan, resolution, shared]()
+            return ctx.worker.start([model, job, plan, resolution, shared, cancel]()
             {
                 gss::Outcome outcome;
                 std::string problem, cloudError;
@@ -42,8 +43,9 @@ namespace gssui
                         gss::Sync sync(gss::Adapters{model->plat.files, cloud.get(), nullptr, model->plat.clock, model->plat.codec}, prepared.dataDir, prepared.settings);
                         const gss::Location *location = prepared.recipe.find_location(prepared.locationId);
                         gss::GameTarget target{&prepared.recipe, location, prepared.root, prepared.binding.get()};
+                        sync.set_cancel(cancel);
                         outcome = sync.execute(target, plan, resolution);
-                        if (!outcome.ok) { cloudError = cloud->last_error(); }
+                        if (!outcome.ok && !outcome.cancelled) { cloudError = cloud->last_error(); }
                     }
                     if (model->plat.cloud->needs_sign_in(*cloud)) { outcome.message += " Your Google sign-in has expired; sign in again."; }
                 }
@@ -73,7 +75,9 @@ namespace gssui
                     switch (m_state)
                     {
                         case State::Checking: return {};
-                        case State::Working: case State::Starting: case State::Playing: case State::Finishing: return {};
+                        case State::Working: return can_cancel(m) && !cancelling() ? std::vector<Hint>{hint(m, Key::Back, m_play ? "Cancel and don't play" : "Cancel")} : std::vector<Hint>{};
+                        case State::Finishing: return can_cancel(m) && !cancelling() ? std::vector<Hint>{hint(m, Key::Back, "Cancel upload")} : std::vector<Hint>{};
+                        case State::Starting: case State::Playing: return {};
                         case State::Preview: case State::Conflict: case State::AskLock: return {hint(m, Key::Accept, "Select"), hint(m, Key::Back, "Cancel")};
                         default: return {hint(m, Key::Accept, "Done")};
                     }
@@ -98,6 +102,7 @@ namespace gssui
                         else if (m_state == State::Starting) { headline = "Getting ready..."; note = "Taking the game's place on Drive and starting it."; }
                         else if (m_state == State::Finishing) { headline = "Saving to Drive..."; note = "Please keep the app open until this finishes."; }
                         else { headline = "Playing " + game->recipe.name; note = (now > m_playStart ? std::to_string(static_cast<int>((now - m_playStart) / 60)) + " min so far. " : std::string()) + "Your saves go to Drive when you quit the game."; }
+                        if (cancelling()) { headline = "Cancelling..."; }
                         draw_session(f, content, ctx, *game, step, headline, note);
                         return;
                     }
@@ -105,7 +110,7 @@ namespace gssui
                     if (m_state == State::Checking || m_state == State::Working)
                     {
                         draw_spinner(f, cx, content.y + content.h / 2 - f.m.u(30), f.m.u(84));
-                        const std::string text = m_state == State::Checking ? "Checking Google Drive and this device..." : working_text();
+                        const std::string text = m_state == State::Checking ? "Checking Google Drive and this device..." : cancelling() ? std::string("Cancelling...") : working_text();
                         const int w = c.text_width(text, f.m.large());
                         c.text(cx - w / 2, content.y + content.h / 2 + f.m.u(40), text, f.m.large(), f.theme.text);
                         const std::string note = m_state == State::Working ? "Please keep the app open. Nothing is replaced until the new files are fully checked." : "This only reads. Nothing is changed.";
@@ -117,7 +122,7 @@ namespace gssui
                     {
                         draw_spinner(f, cx, content.y + content.h / 2 - f.m.u(30), f.m.u(84));
                         const double now = ctx.model.plat.clock ? ctx.model.plat.clock->now() : 0;
-                        std::string text = m_state == State::Starting ? "Getting ready..." : m_state == State::Finishing ? "Saving to Drive..." : "Playing " + game->recipe.name;
+                        std::string text = m_state == State::Starting ? "Getting ready..." : m_state == State::Finishing ? (cancelling() ? "Cancelling..." : "Saving to Drive...") : "Playing " + game->recipe.name;
                         std::string note = m_state == State::Starting ? "Taking the game's place on Drive and starting it."
                                          : m_state == State::Finishing ? "Please keep the app open until this finishes."
                                                                        : (now > m_playStart ? std::to_string(static_cast<int>((now - m_playStart) / 60)) + " min so far. " : std::string()) + "Your saves go to Drive when you quit the game.";
@@ -215,6 +220,13 @@ namespace gssui
                     if (m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing)
                     {
                         if (k == Key::Back && m_state == State::Checking) { ctx.nav.pop(); }
+                        else if (k == Key::Back && (m_state == State::Working || m_state == State::Finishing) && can_cancel(ctx.model) && !cancelling())
+                        {
+                            if (!m_cancel) { m_cancel = std::make_shared<std::atomic<bool>>(false); }
+                            m_cancel->store(true);
+                            ctx.model.add_log("Cancel pressed: " + m_id);
+                            ctx.model.dirty = true;
+                        }
                         return;
                     }
                     const int count = (m_state == State::Preview || m_state == State::AskLock) ? 2 : (m_state == State::Conflict ? 3 : m_resultButtons);
@@ -261,7 +273,7 @@ namespace gssui
                     }
                     else if (m_state == State::Working && m_exec && m_retryExecute)
                     {
-                        if (!ctx.worker.busy()) { m_retryExecute = !start_execute(ctx, m_job, m_check.plan, m_resolution, m_exec); }
+                        if (!ctx.worker.busy()) { m_retryExecute = !start_execute(ctx, m_job, m_check.plan, m_resolution, m_exec, m_cancel); }
                     }
                     else if (m_state == State::Working && m_exec)
                     {
@@ -270,11 +282,12 @@ namespace gssui
                         {
                             m_ok      = m_exec->outcome.ok;
                             m_message = m_exec->outcome.message + (m_exec->outcome.ok || m_exec->cloudError.empty() ? "" : " (" + m_exec->cloudError + ")");
-                            ctx.model.add_log((m_ok ? "Sync ok: " : "Sync failed: ") + m_id + ": " + m_message + (m_exec->outcome.timing.empty() ? std::string() : " (" + m_exec->outcome.timing + ")"));
+                            const bool stopped = m_exec->outcome.cancelled;
+                            ctx.model.add_log((m_ok ? "Sync ok: " : stopped ? "Sync cancelled: " : "Sync failed: ") + m_id + ": " + m_message + (m_exec->outcome.timing.empty() ? std::string() : " (" + m_exec->outcome.timing + ")"));
                             m_state = State::Result;
                             m_focus = 0;
                             m_exec.reset();
-                            if (m_play) { m_playAnyway = !m_ok; }
+                            if (m_play) { m_playAnyway = !m_ok && !stopped; }   // "Cancel and don't play" means that
                             if (m_ok)
                             {
                                 ctx.model.revision++; note_download_proven(ctx);
@@ -460,9 +473,11 @@ namespace gssui
                         Model *model  = &ctx.model;
                         auto job      = m_job;
                         auto shared   = m_playShared;
-                        ctx.worker.start([model, job, shared]()
+                        if (!m_cancel || m_state != State::Finishing) { m_cancel = std::make_shared<std::atomic<bool>>(false); }
+                        auto cancel   = m_cancel;
+                        ctx.worker.start([model, job, shared, cancel]()
                         {
-                            PlayEnd end = play_finish(*model, *job);
+                            PlayEnd end = play_finish(*model, *job, cancel);
                             std::lock_guard<std::mutex> lock(shared->mutex);
                             shared->end = end; shared->finished = true;
                         });
@@ -477,7 +492,7 @@ namespace gssui
                     m_playShared.reset();
                     if (!m_cleanup)
                     {
-                        m_ok = end.ok && !end.offline && !end.conflict;
+                        m_ok = end.ok && !end.offline && !end.conflict && !end.cancelled;
                         m_message = end.message;
                         const GameEntry *game = ctx.model.find(m_id);
                         if (end.uploaded) { ctx.model.add_activity((game ? game->recipe.name : m_id) + " saved to Drive"); ctx.model.revision++; }
@@ -567,9 +582,10 @@ namespace gssui
                 {
                     m_resolution = resolution;
                     m_exec       = std::make_shared<ExecuteShared>();
+                    m_cancel     = std::make_shared<std::atomic<bool>>(false);
                     m_state      = State::Working;
                     ctx.model.add_log("Sync started: " + m_id);
-                    m_retryExecute = !start_execute(ctx, m_job, m_check.plan, resolution, m_exec);
+                    m_retryExecute = !start_execute(ctx, m_job, m_check.plan, resolution, m_exec, m_cancel);
                 }
 
                 void choose(Ctx &ctx, int index)
@@ -595,6 +611,10 @@ namespace gssui
                         else { ctx.nav.pop(); }
                     }
                 }
+
+                // Carryover's "Cancel sync" and "Cancel upload" (games in the shared layout: that is where the engine can stop partway and carry on later).
+                bool can_cancel(const Model &m) const { return m_state == State::Finishing ? carryover_enabled(const_cast<Model &>(m)) : static_cast<bool>(m_check.plan.carryover); }
+                bool cancelling() const { return m_cancel && m_cancel->load(); }
 
                 // Carryover's DeletesCloud: keeping this device's saves would delete the cloud's, because there are none here (only in the shared layout, where it can be done).
                 bool deletes_cloud() const { return m_check.plan.carryover && m_check.local_files == 0 && m_check.latest.count > 0; }
@@ -696,6 +716,7 @@ namespace gssui
                 CheckResult m_check;
                 gss::Resolution m_resolution{gss::Resolution::Skip};
                 std::shared_ptr<GameJob> m_job;
+                std::shared_ptr<std::atomic<bool>> m_cancel;
                 std::shared_ptr<Shared> m_checkShared;
                 std::shared_ptr<ExecuteShared> m_exec;
                 gss::LaunchSpec m_spec;         // what is started, made before the session begins

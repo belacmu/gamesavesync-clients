@@ -379,8 +379,8 @@ done	text	To sync saves, set up cloud storage on the Cloud page.	ui/pages/game/h
 na	text	This game is launched from Steam on this device. Use “Add to Steam” below, then start it from Steam.	ui/pages/game/hero.go	Steam; no file manager
 na	text	This game is launched from Steam on this device (Proton). Use “Add to Steam” below, then start it from Steam.	ui/pages/game/hero.go	Steam; no file manager
 done	text	Deleting…	ui/pages/game/hero.go
-missing	text	Cancel upload	ui/pages/game/hero.go	a running upload cannot be cancelled
-missing	text	Cancel and don't play	ui/pages/game/hero.go	a running upload cannot be cancelled
+done	text	Cancel upload	ui/pages/game/hero.go
+done	text	Cancel and don't play	ui/pages/game/hero.go
 na	text	Open save folder	ui/pages/game/hero.go	Steam; no file manager
 na	text	Open save folder: {{.Label}}	ui/pages/game/hero.go	Steam; no file manager
 done	text	Delete from library…	ui/pages/game/hero.go
@@ -444,14 +444,14 @@ na	text	Update Steam shortcut	ui/pages/game/steam.go	Steam shortcuts
 na	text	Steam is running — restart it after adding so it picks up the change.	ui/pages/game/steam.go	Steam shortcuts
 done	text	Game not found.	ui/pages/game/view.go
 done	text	Restoring backup…	ui/pages/game/view.go
-missing	text	Sync cancelled. Files already transferred are kept; the next sync continues.	ui/pages/game/view.go	a running sync cannot be cancelled
-missing	text	Cancelling…	ui/pages/game/view.go	a running sync cannot be cancelled
+done	text	Sync cancelled. Files already transferred are kept; the next sync continues.	ui/pages/game/view.go
+done	text	Cancelling…	ui/pages/game/view.go
 done	text	Sort by name	ui/pages/library/view.go
 done	text	Sort by last sync	ui/pages/library/view.go
 done	text	Library	ui/pages/library/view.go
 done	text	Sync all	ui/pages/library/view.go
-missing	text	Cancel sync	ui/pages/library/view.go	Sync all cannot be cancelled
-missing	text	Synced {{.Done}} of {{.Total}}	ui/pages/library/view.go	Sync all shows no count
+done	text	Cancel sync	ui/pages/library/view.go
+done	text	Synced {{.Done}} of {{.Total}}	ui/pages/library/view.go
 done	text	Search…	ui/pages/library/view.go
 done	text	Clear search	ui/pages/library/view.go
 done	text	Sort	ui/pages/library/view.go
@@ -575,16 +575,16 @@ unchecked	text	Keep open	ui/shell/shell.go	quitting while a sync runs
 unchecked	text	Close anyway	ui/shell/shell.go	quitting while a sync runs
 done	text	Exit	ui/shell/shell.go
 done	text	No cloud configured	ui/shell/shell.go
-missing	text	Syncing {{.Done}} of {{.Total}}	ui/shell/shell.go	Sync all shows no count
+done	text	Syncing {{.Done}} of {{.Total}}	ui/shell/shell.go
 done	text	Playing {{.Game}}	ui/shell/shell.go
 done	text	Select	ui/shell/shell.go
 done	text	Section	ui/shell/shell.go
 done	text	Sync	ui/shell/shell.go
 done	text	Scroll	ui/shell/shell.go
 na	text	Full screen	ui/shell/shell.go
-missing	text	Sync cancelled after {{.Count}} game	ui/shell/shell.go	Sync all cannot be cancelled
+done	text	Sync cancelled after {{.Count}} game	ui/shell/shell.go
 done	text	Offline — nothing synced	ui/shell/shell.go
-missing	text	Synced {{.Count}} game	ui/shell/shell.go	Sync all shows no count
+done	text	Synced {{.Count}} game	ui/shell/shell.go
 done	text	Updated to version {{.Version}}	ui/shell/update.go	our own updater
 unchecked	text	Version {{.Version}} wasn't installed. Try updating again.	ui/shell/update.go
 done	text	Carryover {{.Version}} is available	ui/shell/update.go	our own updater

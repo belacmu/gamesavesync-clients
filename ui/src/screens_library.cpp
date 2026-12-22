@@ -69,9 +69,9 @@ namespace gssui
                 {
                     if (m_tab == Tab::Settings) { std::vector<Hint> h = m_settings->hints(m); h.pop_back(); h.push_back(sections_hint(m)); return with_quit(m, h); }
                     if (m_tab == Tab::Cloud) { return with_quit(m, {hint(m, Key::Accept, "Select"), sections_hint(m)}); }
-                    if (m_zone == Zone::Grid && m_sub == 1) { return with_quit(m, {hint(m, Key::Accept, "Play"), hint(m, Key::Back, "Up"), hint(m, Key::Alt2, "Sync all"), sections_hint(m)}); }
-                    if (m_zone == Zone::Tools && m_tool == 0 && !m_query.empty()) { return with_quit(m, {hint(m, Key::Accept, "Search"), hint(m, Key::Alt1, "Clear"), hint(m, Key::Alt2, "Sync all"), sections_hint(m)}); }
-                    return with_quit(m, {hint(m, Key::Accept, m_zone == Zone::Grid ? "Open" : "Select"), hint(m, Key::Alt2, "Sync all"), sections_hint(m)});
+                    if (m_zone == Zone::Grid && m_sub == 1) { return with_quit(m, {hint(m, Key::Accept, "Play"), hint(m, Key::Back, "Up"), hint(m, Key::Alt2, m_syncing ? "Cancel sync" : "Sync all"), sections_hint(m)}); }
+                    if (m_zone == Zone::Tools && m_tool == 0 && !m_query.empty()) { return with_quit(m, {hint(m, Key::Accept, "Search"), hint(m, Key::Alt1, "Clear"), hint(m, Key::Alt2, m_syncing ? "Cancel sync" : "Sync all"), sections_hint(m)}); }
+                    return with_quit(m, {hint(m, Key::Accept, m_zone == Zone::Grid ? "Open" : "Select"), hint(m, Key::Alt2, m_syncing ? "Cancel sync" : "Sync all"), sections_hint(m)});
                 }
 
                 // The footer of the main screen names the button that leaves (see App::handle: it works on every screen).
@@ -147,7 +147,8 @@ namespace gssui
                     Rect headRect[2]{};               // the buttons at the top (Sign in / Sync all, Add game)
                     Rect chipRect[3]{};
                     Rect toolRect[2]{};               // Search and Sort
-                    bool chips{false}, tools{false}, signIn{false};
+                    bool chips{false}, tools{false}, signIn{false}, syncing{false};
+                    int syncDone{0}, syncTotal{0};
                     int gridTop{}, total{};
                 };
 
@@ -191,6 +192,8 @@ namespace gssui
                     g.tools = total > 0;
                     std::string problem;
                     g.signIn = !ctx.model.plat.cloud->ready(problem) || !ctx.model.plat.cloud->signed_in() || sign_in_expired(ctx.model);
+                    g.syncing = ctx.auto_sync.sync_all_progress(g.syncDone, g.syncTotal);
+                    m_syncing = g.syncing;
                 }
 
                 Geo geometry(Frame &f, Rect content, Ctx &ctx) const
@@ -219,7 +222,7 @@ namespace gssui
                     // the buttons at the top, then the chips: they stay put, and what is left is the room for the grid
                     int y = content.y + g.pad / 2;
                     const TextStyle bold = f.m.bold();
-                    const int w1 = c.text_width(g.signIn ? "Sign in" : "Sync all", bold) + f.m.u(36), w2 = c.text_width("Add game", bold) + f.m.u(36);
+                    const int w1 = c.text_width(g.signIn ? "Sign in" : g.syncing ? "Cancel sync" : "Sync all", bold) + f.m.u(36), w2 = c.text_width("Add game", bold) + f.m.u(36);
                     int right = content.right() - g.pad;
                     g.headRect[1] = {right - w2, y, w2, g.actionH};
                     right -= w2 + f.m.u(8);
@@ -327,11 +330,18 @@ namespace gssui
                     c.push_clip(content);
                     {
                         const Rect r0 = g.headRect[0], r1 = g.headRect[1];
-                        draw_button(f, r0, g.signIn ? "Sign in" : "Sync all", m_zone == Zone::Header && m_head == 0, g.signIn ? Tone::Accent : Tone::Neutral);
+                        draw_button(f, r0, g.signIn ? "Sign in" : g.syncing ? "Cancel sync" : "Sync all", m_zone == Zone::Header && m_head == 0, g.signIn ? Tone::Accent : Tone::Neutral);
                         draw_button(f, r1, "Add game", m_zone == Zone::Header && m_head == 1, g.signIn ? Tone::Neutral : Tone::Accent);
                         f.hit(r0, HIT_HEADER); f.hit(r1, HIT_HEADER + 1);
-                        // the one line that says how it is going, where there is room for it
-                        if (size != Size::Small)
+                        // the one line that says how it is going, where there is room for it; while a "Sync all" runs, how far it is (on any screen size)
+                        if (g.syncing)
+                        {
+                            m_animated = true;
+                            const int x = content.x + g.pad;
+                            const std::string count = "Synced " + std::to_string(g.syncDone) + " of " + std::to_string(g.syncTotal);
+                            c.text(x, r0.y + (r0.h - c.line_height(f.m.body())) / 2, c.fit(count, f.m.body(), r0.x - x - f.m.u(14)), f.m.body(), f.theme.text_dim);
+                        }
+                        else if (size != Size::Small)
                         {
                             const Readiness ready = make_readiness(ctx.model, now, ctx.auto_sync.enabled(), ctx.auto_sync.last_checked());
                             if (ready.kind != Ready::None)
@@ -527,7 +537,13 @@ namespace gssui
 
                 void enter_grid() { m_zone = Zone::Grid; m_sub = 0; }
 
-                void sync_all(Ctx &ctx) { ctx.auto_sync.sync_now(); }
+                // "Sync all", or while one runs "Cancel sync" (Carryover's library header does the same).
+                void sync_all(Ctx &ctx)
+                {
+                    int done = 0, total = 0;
+                    if (ctx.auto_sync.sync_all_progress(done, total)) { ctx.auto_sync.cancel_sync_all(); }
+                    else { ctx.auto_sync.sync_all(); }
+                }
 
                 void library_activate(Ctx &ctx)
                 {
@@ -659,6 +675,7 @@ namespace gssui
                 std::string m_query;
                 bool m_sortLoaded{false};
                 bool m_animated{false};
+                mutable bool m_syncing{false};   // a "Sync all" is under way (the hints say "Cancel sync")
                 Geo m_geo;
         };
     } // namespace

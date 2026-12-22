@@ -4,6 +4,8 @@
 // session is a marker on this device plus a lock in the cloud, and whichever program is running when the game is over (the app that started it, or a background
 // program, if the app was closed or killed meanwhile) finishes it.
 #pragma once
+#include <atomic>
+#include <memory>
 #include "gss/launch.hpp"
 #include "gss/sync.hpp"
 
@@ -81,8 +83,9 @@ namespace gssui
         bool offline{false};       // the cloud could not be reached: the marker stays (ended) and the next run finishes it
         std::string message;
         std::string timing;        // where the time of the finish went (for the log)
+        bool cancelled{false};     // the player stopped the upload: the session is over, the saves upload at a later sync
     };
     /// The end of a session, on a worker: uploads the saves when only this device changed them (never downloads, never overwrites on a conflict), releases the cloud lock,
     /// clears the marker. Offline, the marker is kept and marked ended.
-    PlayEnd play_finish(Model &model, const GameJob &job);
+    PlayEnd play_finish(Model &model, const GameJob &job, std::shared_ptr<std::atomic<bool>> cancel = {});
 } // namespace gssui

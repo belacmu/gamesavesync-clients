@@ -13,6 +13,7 @@
 #include "gss/recipe.hpp"
 #include "gss/snapshot.hpp"
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <string>
@@ -95,6 +96,7 @@ namespace gss
         std::string message;
         std::string version;  // the version written or applied, if any
         std::string timing;   // where the time went, for the log ("backup 11.2 s, upload 14.0 s"); empty when not measured
+        bool cancelled{};     // stopped by the player (see Sync::set_cancel)
     };
 
     struct VersionInfo
@@ -122,6 +124,8 @@ namespace gss
     {
         public:
             Sync(Adapters adapters, std::string configRoot, Settings settings);
+            /// Lets the player stop a running execute() (carryover::Syncer::set_cancel; games in the shared layout only).
+            void set_cancel(std::shared_ptr<std::atomic<bool>> flag);
 
             bool plan(const GameTarget &target, Plan &out, std::string &error);
             /// Reads the folder listing and the cloud's tiny latest.json only. False if the cloud cannot be reached.
@@ -152,6 +156,7 @@ namespace gss
             std::string last_synced(const std::string &game);
 
         private:
+            std::shared_ptr<std::atomic<bool>> m_cancel;
             Outcome push(const GameTarget &target, const Snapshot &local, bool movePointer, const std::string &protectReason);
             Outcome apply(const GameTarget &target, const Manifest &manifest, const Snapshot &local);
             /// The fixed-memory version of apply() for bundled versions (see stream.hpp).

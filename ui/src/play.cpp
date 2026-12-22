@@ -229,7 +229,7 @@ namespace gssui
         return out;
     }
 
-    PlayEnd play_finish(Model &model, const GameJob &job)
+    PlayEnd play_finish(Model &model, const GameJob &job, std::shared_ptr<std::atomic<bool>> cancel)
     {
         PlayEnd end;
         const double now = model.plat.clock ? model.plat.clock->now() : 0;
@@ -251,6 +251,7 @@ namespace gssui
         const gss::Location *location = prepared.recipe.find_location(prepared.locationId);
         gss::Sync sync(gss::Adapters{model.plat.files, cloud.get(), nullptr, model.plat.clock, model.plat.codec}, prepared.dataDir, prepared.settings);
         const gss::GameTarget target{&prepared.recipe, location, prepared.root, prepared.binding.get()};
+        sync.set_cancel(std::move(cancel));
 
         gss::Plan plan;
         std::string error;
@@ -265,6 +266,12 @@ namespace gssui
             {
                 const gss::Outcome outcome = sync.execute(target, plan, gss::Resolution::Skip);
                 if (!outcome.timing.empty()) { end.timing += ", " + outcome.timing; }
+                if (outcome.cancelled)
+                {
+                    end.cancelled = true;
+                    end.message = "Upload cancelled. Your saves are safe on this device and will upload on the next sync.";
+                    break;   // the session is over all the same: the lock is released and the marker cleared
+                }
                 if (!outcome.ok) { end.ok = false; end.message = outcome.message; return offline(outcome.message.empty() ? cloud->last_error() : outcome.message); }
                 end.uploaded = true;
                 end.message = job.recipe.name + " saved to Drive";

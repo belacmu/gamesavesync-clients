@@ -87,8 +87,15 @@ namespace gss
             m_carryover = std::make_unique<carryover::Syncer>(m_adapters.cloud ? *m_adapters.cloud : static_cast<Cloud &>(none), *m_adapters.files, *m_adapters.clock,
                                                               carryover::Device{id, m_settings.device}, m_configRoot, m_settings.keep, m_adapters.codec);
             m_carryover->set_safety_copies(m_settings.safety_copies);
+            m_carryover->set_cancel(m_cancel);
         }
         return *m_carryover;
+    }
+
+    void Sync::set_cancel(std::shared_ptr<std::atomic<bool>> flag)
+    {
+        m_cancel = std::move(flag);
+        if (m_carryover) { m_carryover->set_cancel(m_cancel); }
     }
 
     bool Sync::plan_carryover(const GameTarget &target, Plan &out, std::string &error)
@@ -188,7 +195,7 @@ namespace gss
         else if (resolution == Resolution::CloudActive) { how = carryover::Resolution::KeepCloud; }
         else if (resolution == Resolution::DeleteCloud) { how = carryover::Resolution::DeleteCloud; }
         const carryover::Outcome outcome = carryover_syncer().apply(target.carryover->key, slots_of(target), *plan.carryover, how);
-        return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
+        return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing, outcome.cancelled};
     }
 
     bool Sync::versions(const GameTarget &target, std::vector<VersionInfo> &out)
@@ -219,7 +226,7 @@ namespace gss
         const Release releaseWhenDone{m_adapters.files, target};
         m_carryoverKeys[target.recipe->id] = target.carryover->key;
         const carryover::Outcome outcome = carryover_syncer().back_up_now(target.carryover->key, slots_of(target));
-        return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
+        return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing, outcome.cancelled};
     }
 
     bool Sync::set_backup_pinned(const GameTarget &target, const std::string &name, bool pinned, std::string &error)
@@ -239,6 +246,6 @@ namespace gss
         const Release releaseWhenDone{m_adapters.files, target};
         m_carryoverKeys[target.recipe->id] = target.carryover->key;
         const carryover::Outcome outcome = carryover_syncer().restore_backup(target.carryover->key, slots_of(target), version);
-        return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
+        return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing, outcome.cancelled};
     }
 } // namespace gss

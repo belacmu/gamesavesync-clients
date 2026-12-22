@@ -18,6 +18,7 @@
 #include "gss/cloud.hpp"
 #include "gss/recipe.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -140,6 +141,7 @@ namespace gss::carryover
         bool changed_cloud{};
         std::string message;
         std::string timing;   // where the time went, for the log: "backup 11.2 s, upload 14.0 s"
+        bool cancelled{};     // stopped by the player (see Syncer::set_cancel); last, so that the positional initializers above stay right
     };
 
     class Syncer
@@ -149,6 +151,11 @@ namespace gss::carryover
             Syncer(Cloud &cloud, FileAccess &files, Clock &clock, Device device, std::string stateRoot, int keep = 5, Codec *codec = nullptr);
             /// How many copies of this device's saves are kept on it per game before a download replaces them (0: as the backup count, or 5).
             void set_safety_copies(int count) { m_safety = count; }
+            /// Carryover's "Cancel sync" / "Cancel upload": set the flag from another thread and apply() stops at the next piece of a file. An upload stopped this way leaves
+            /// the cloud's manifest as it was (files already transferred are kept, the next sync continues); a download stopped before its files are all checked changes
+            /// nothing on the device. Once the last step has begun it is finished.
+            void set_cancel(std::shared_ptr<std::atomic<bool>> flag) { m_cancel = std::move(flag); }
+            bool cancelled() const { return m_cancel && m_cancel->load(); }
 
             bool plan(const std::string &game, const std::vector<Slot> &slots, Plan &out, std::string &error);
             /// Reads the cloud's small manifest.json and lists the folders. False if the cloud cannot be reached.
@@ -193,6 +200,7 @@ namespace gss::carryover
             bool delete_backup(const std::string &game, const std::string &name, std::string &error);
 
         private:
+            std::shared_ptr<std::atomic<bool>> m_cancel;
             Outcome push(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool pinBackup);
             Outcome pull(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool keepSafetyCopy);
             bool back_up_cloud(const std::string &game, const Manifest &remote, bool pin, std::string &error);

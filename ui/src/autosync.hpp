@@ -2,6 +2,8 @@
 #pragma once
 #include "model.hpp"
 
+#include <atomic>
+
 #include <map>
 #include <memory>
 #include <mutex>
@@ -22,6 +24,11 @@ namespace gssui
             /// The user pressed "Sync now": everything is looked at straight away.
             void sync_now();
             void sync_game_now(const std::string &id);
+            /// The player's "Sync all": sync_now(), counted, so that it can be shown ("Synced 2 of 5") and stopped.
+            void sync_all();
+            void cancel_sync_all();
+            /// True while a "Sync all" is under way, with how many of its games have been dealt with.
+            bool sync_all_progress(int &done, int &total) const;
             /// Tells the scheduler the user is active (it looks a bit more often while someone is there).
             void note_input();
             bool enabled() const { return m_model.config.get("auto").is_null() || m_model.config.get("auto").boolean(true); }
@@ -106,6 +113,9 @@ namespace gssui
             double m_feedRetryAt{0};   // when to try the change feed again after it failed
             bool m_signInTold{false};   // the "sign in again" message has been shown for this episode
             std::string m_current;
+            std::set<std::string> m_batch;          // the games of a "Sync all" still to be dealt with
+            int m_batchTotal{0};
+            std::shared_ptr<std::atomic<bool>> m_cancel;   // of the sync that is running
             double m_lastBeat{-1000}, m_lockRetryAt{0};
             bool m_waitLogged{false};
             bool m_busyWritten{false};

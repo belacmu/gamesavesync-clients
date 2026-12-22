@@ -32,6 +32,32 @@ namespace gssui
         m_model.dirty = true;
     }
 
+    void AutoSync::sync_all()
+    {
+        sync_now();
+        m_batch.clear();
+        for (const GameEntry &g : m_model.games) { if (g.added && g.supported) { m_batch.insert(g.recipe.id); } }
+        m_batchTotal = static_cast<int>(m_batch.size());
+    }
+
+    bool AutoSync::sync_all_progress(int &done, int &total) const
+    {
+        total = m_batchTotal;
+        done  = m_batchTotal - static_cast<int>(m_batch.size());
+        return !m_batch.empty();
+    }
+
+    void AutoSync::cancel_sync_all()
+    {
+        if (m_batch.empty()) { return; }
+        const int done = m_batchTotal - static_cast<int>(m_batch.size());
+        for (const std::string &id : m_batch) { Entry &e = m_entries[id]; e.want = false; e.full = false; }
+        if (m_cancel) { m_cancel->store(true); }
+        m_batch.clear();
+        m_model.add_log("Sync cancelled after " + std::to_string(done) + (done == 1 ? " game" : " games"));
+        m_model.dirty = true;
+    }
+
     namespace
     {
         // What a failed cloud call means for the person. Not reaching Google at all is "offline" (Wi-Fi down or still coming up: retried quickly); a failed
@@ -328,6 +354,7 @@ namespace gssui
             }
             Entry &e = m_entries[item.id];
             if (item.type == Item::Type::Sync) { m_finishing.erase(item.id); }
+            if (item.type == Item::Type::Sync && !item.waiting && m_batch.erase(item.id) && m_batch.empty()) { m_model.add_log("Synced " + std::to_string(m_batchTotal) + (m_batchTotal == 1 ? " game" : " games")); }
             if (item.type == Item::Type::Scan)
             {
                 if (!item.changed) { e.prev_sig.clear(); continue; }
@@ -702,7 +729,7 @@ namespace gssui
     void AutoSync::start_sync(const std::string &id)
     {
         GameEntry *game = m_model.find(id);
-        if (!game) { m_entries.erase(id); return; }
+        if (!game) { m_entries.erase(id); m_batch.erase(id); return; }
         Entry &e      = m_entries[id];
         {
             // Not while the game is being played from the app: the session uploads when the game closes.
@@ -710,7 +737,7 @@ namespace gssui
             const std::string title = title_of(*game);
             if (!title.empty()) { running_programs.push_back("title:" + title); }
             const bool running = m_model.plat.any_running && !running_programs.empty() && m_model.plat.any_running(running_programs);
-            if (play_active(m_model, id, now_of(m_model), running)) { e.want = true; e.retry_at = now_of(m_model) + 15; return; }
+            if (play_active(m_model, id, now_of(m_model), running)) { e.want = true; e.retry_at = now_of(m_model) + 15; m_batch.erase(id); return; }
         }
         const bool full = e.full;
         e.want = false; e.full = false;
@@ -736,9 +763,11 @@ namespace gssui
         }
         Model *model = &m_model;
         auto shared  = m_shared;
+        m_cancel     = std::make_shared<std::atomic<bool>>(false);
+        auto cancel  = m_cancel;
         const bool conflictKnown = e.conflict_told;
         const std::string thisDevice = m_model.device();
-        m_worker.start([model, job, programs, shared, full, conflictKnown, isTitle, mode, thisDevice, orphan]()
+        m_worker.start([model, job, programs, shared, full, conflictKnown, isTitle, mode, thisDevice, orphan, cancel]()
         {
             Item item;
             item.type = Item::Type::Sync;
@@ -863,8 +892,14 @@ namespace gssui
                         item.detail = "Drive has a newer save, which will be applied as soon as the game is closed.";
                         break;
                     }
+                    sync.set_cancel(cancel);
                     const gss::Outcome out = sync.execute(target, plan);
-                    if (out.ok)
+                    if (out.cancelled)
+                    {
+                        item.kind = plan.action == gss::Action::Upload ? StatusKind::Upload : StatusKind::Download;
+                        item.detail = out.message; item.log = name + ": sync cancelled";
+                    }
+                    else if (out.ok)
                     {
                         item.kind = StatusKind::InSync; item.detail = out.message;
                         item.log = name + ": " + out.message + (out.timing.empty() ? std::string() : " (" + out.timing + ")");

@@ -139,6 +139,31 @@ void test_sync_carryover()
     CHECK(pc.execute(pcTarget, plan).ok);
     CHECK(pcDisk.data.count("/pc/Farm_1/Farm_1") == 0);
 
+    // "Cancel": nothing is marked as synced, the cloud's manifest is as it was and a download leaves the device alone; the next sync does it
+    {
+        swDisk.put("/save", "Farm_1/Farm_1", pack("<SaveGame>day 11</SaveGame>"));
+        auto stop = std::make_shared<std::atomic<bool>>(false);
+        sw.set_cancel(stop);
+        CHECK(plan_of(sw, swTarget, plan) && plan.action == Action::Upload);
+        const std::string before = cloudDisk.data["/cloud/games/" + binding.key + "/manifest.json"];
+        stop->store(true);
+        out = sw.execute(swTarget, plan);
+        CHECK(!out.ok && out.cancelled && !out.changed_cloud);
+        CHECK_EQ(cloudDisk.data["/cloud/games/" + binding.key + "/manifest.json"], before);
+        stop->store(false);
+        CHECK(plan_of(sw, swTarget, plan) && plan.action == Action::Upload && sw.execute(swTarget, plan).ok);
+        pc.set_cancel(stop);
+        CHECK(plan_of(pc, pcTarget, plan) && plan.action == Action::Download);
+        const std::string mine = read(pcDisk, "/pc", "Farm_1/Farm_1");
+        stop->store(true);
+        out = pc.execute(pcTarget, plan);
+        CHECK(!out.ok && out.cancelled && !out.changed_local);
+        CHECK_EQ(read(pcDisk, "/pc", "Farm_1/Farm_1"), mine);
+        stop->store(false);
+        CHECK(plan_of(pc, pcTarget, plan) && plan.action == Action::Download && pc.execute(pcTarget, plan).ok);
+        CHECK(read(pcDisk, "/pc", "Farm_1/Farm_1").find("day 11") != std::string::npos);
+    }
+
     // a plan that was not made for a Carryover game is refused, not guessed at
     Plan foreign;
     CHECK(!sw.execute(swTarget, foreign).ok);

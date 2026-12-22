@@ -937,6 +937,18 @@ namespace gss::carryover
         return fail("unknown action");
     }
 
+    namespace
+    {
+        Outcome stopped()
+        {
+            Outcome out;
+            out.ok        = false;
+            out.cancelled = true;
+            out.message   = "Sync cancelled. Files already transferred are kept; the next sync continues.";   // Carryover's words
+            return out;
+        }
+    } // namespace
+
     Outcome Syncer::push(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool pinBackup)
     {
         Lap lap;
@@ -971,12 +983,14 @@ namespace gss::carryover
 
         const bool changes = !copy.empty() || !del.empty();
         std::string error;
-        if (changes && plan.has_remote && (m_keep > 0 || pinBackup) && !back_up_cloud(game, plan.remote_all, pinBackup, error)) { return fail("The cloud's saves could not be backed up, so nothing was changed: " + error); }
+        if (cancelled()) { return stopped(); }
+        if (changes && plan.has_remote && (m_keep > 0 || pinBackup) && !back_up_cloud(game, plan.remote_all, pinBackup, error)) { return cancelled() ? stopped() : fail("The cloud's saves could not be backed up, so nothing was changed: " + error); }
 
         const double tBackup = lap.take();
         auto slot_of = [&](const std::string &key) -> const Slot * { for (const Slot &s : slots) { if (key.compare(0, s.key.size() + 1, s.key + "/") == 0) { return &s; } } return nullptr; };
         for (const std::string &key : copy)
         {
+            if (cancelled()) { return stopped(); }
             const Slot *slot = slot_of(key);
             if (!slot) { return fail("could not find the save location of " + key); }
             const std::string rel = key.substr(slot->key.size() + 1);
@@ -988,12 +1002,14 @@ namespace gss::carryover
             if (format == 1) { writer = std::make_unique<zstd::StoreWriter>(std::move(writer)); }
             // Read, converted to the cloud's form, hashed and uploaded in one pass; the upload only becomes the cloud's file if it is what was planned.
             Digest digest;
-            const ByteSink sink = [&digest, &writer](const char *data, size_t size) { digest.add(data, size); return writer->write(data, size); };
+            const ByteSink sink = [this, &digest, &writer](const char *data, size_t size) { digest.add(data, size); return !cancelled() && writer->write(data, size); };
             std::string streamError;
-            if (!stream_convert(slot->to_cloud, m_codec, rel, *reader, sink, streamError)) { writer->abort(); return fail("could not upload " + key + ": " + streamError); }
+            if (!stream_convert(slot->to_cloud, m_codec, rel, *reader, sink, streamError)) { writer->abort(); return cancelled() ? stopped() : fail("could not upload " + key + ": " + streamError); }
             if (digest.size != want.size || digest.sum.hex() != want.sha256) { writer->abort(); return fail(key + " changed while it was being uploaded; try again"); }
             if (!writer->commit()) { return fail("could not upload " + key); }
         }
+        // The last chance to stop: from here the old files go and the manifest is written, which is one step for the other devices.
+        if (cancelled()) { return stopped(); }
         for (const std::string &key : del)
         {
             if (!m_cloud.remove(current_path(game, key, format))) { return fail("could not remove " + key + " from the cloud"); }
@@ -1081,6 +1097,7 @@ namespace gss::carryover
         //    it passes. Nothing here has been touched, and nothing is ever held whole.
         for (const Change &change : toWrite)
         {
+            if (cancelled()) { clear_stage(); return stopped(); }
             std::unique_ptr<FileReader> remote;
             const int format = plan.remote.format;
             if (m_cloud.open_read(current_path(game, change.key, format), remote) != Result::Ok || !remote) { clear_stage(); return fail("could not download " + change.key + ". Nothing on this device was changed."); }
@@ -1094,13 +1111,14 @@ namespace gss::carryover
             bool ok = chain.build(change.slot->from_cloud, m_codec, change.rel, sink, streamError);
             if (ok)
             {
-                const ByteSink into = [&](const char *data, size_t size) { digest.add(data, size); return chain.write(data, size); };
+                const ByteSink into = [&](const char *data, size_t size) { digest.add(data, size); return !cancelled() && chain.write(data, size); };
                 ok = format == 1 ? zstd::decompress(*remote, into, unpack_options(m_files, m_state, game, want.size), streamError) : pump(*remote, into, streamError);
                 if (ok && !chain.finish()) { ok = false; streamError = "it is damaged or not in the form it should be"; }
             }
             if (!ok)
             {
                 writer->abort(); clear_stage();
+                if (cancelled()) { return stopped(); }
                 return fail("could not download or convert " + change.key + " (" + streamError + "). Nothing on this device was changed.");
             }
             if (digest.size != want.size || digest.sum.hex() != want.sha256)
@@ -1111,6 +1129,7 @@ namespace gss::carryover
             if (!writer->commit()) { clear_stage(); return fail("could not keep the downloaded " + change.key + " on this device. Nothing on this device was changed."); }
         }
 
+        if (cancelled()) { clear_stage(); return stopped(); }
         tDownload = lap.take();
         // 2. Keep what is about to be replaced: a copy on this device's own storage (the ones that lost a conflict are not pruned), used to undo a failed write.
         std::string folder;
@@ -1199,7 +1218,7 @@ namespace gss::carryover
         {
             // A backup holds the files uncompressed, whatever the folder's form.
             std::string readError;
-            const ByteSink sink = [&zip](const char *data, size_t size) { return zip.write(data, size); };
+            const ByteSink sink = [this, &zip](const char *data, size_t size) { return !cancelled() && zip.write(data, size); };
             if (!zip.begin_entry(key)) { return give_up("could not write the backup"); }
             FileInfo actual = info;
             if (!read_current(m_cloud, m_files, m_state, game, key, remote.format, info, sink, readError, &actual)) { return give_up(readError); }

@@ -17,6 +17,7 @@
 #include "../../core/testsupport/memory.hpp"
 #include "../../core/testsupport/zlibcodec.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
@@ -47,10 +48,12 @@ namespace
         public:
             explicit Service(gss::FileAccess &files) : m_files(files) {}
             bool down{false};
+            std::atomic<bool> held{false};     // open() waits while set: a slow connection, for the things a player does meanwhile
             bool ready(std::string &) override { return true; }
             bool signed_in() override { return true; }
             std::unique_ptr<gss::Cloud> open(std::string &problem) override
             {
+                while (held.load()) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
                 if (down) { problem = "no connection"; return nullptr; }
                 return std::make_unique<gss::FolderCloud>(m_files, "/cloud");
             }
@@ -281,6 +284,39 @@ int main()
         check(cloud_save(cloud).empty(), "Drive's saves are deleted: " + cloud_save(cloud));
         check(a.starts == before + 1, "and the game starts");
         a.running = false; a.pump([&]() { return !a.marker(); });
+    }
+
+    // ---- "Cancel upload" after the game, and "Cancel sync" while a "Sync all" runs ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; });
+        a.set_save("progress from the game");
+        a.service.held = true;                        // the connection is slow when the game ends
+        a.running = false;
+        for (int i = 0; i < 40; ++i) { a.app->update(0.016f); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+        a.press(Key::Back);                           // "Cancel upload"
+        a.service.held = false;
+        a.pump([&]() { return !a.marker(); }, 10000);
+        check(!a.marker() && !lock_exists(cloud), "a cancelled upload ends the session and releases the game");
+        check(cloud_save(cloud) == "start of Handheld" && a.save() == "progress from the game", "and nothing was uploaded: " + cloud_save(cloud));
+
+        a.wait(500);
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.service.held = true;
+        a.press(Key::Alt2);                           // "Sync all"
+        for (int i = 0; i < 20; ++i) { a.app->update(0.016f); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+        Canvas canvas(480, 320);
+        a.app->update(0.016f); a.app->draw(canvas);
+        a.press(Key::Alt2);                           // the same button is now "Cancel sync"
+        a.service.held = false;
+        a.wait(3000);
+        check(cloud_save(cloud) == "start of Handheld", "a cancelled Sync all uploads nothing: " + cloud_save(cloud));
+        a.app->draw(canvas);
+        a.press(Key::Alt2);                           // and "Sync all" again does it
+        a.pump([&]() { return cloud_save(cloud) == "progress from the game"; }, 10000);
+        check(cloud_save(cloud) == "progress from the game", "the next Sync all uploads it: " + cloud_save(cloud));
     }
 
     // ---- both devices changed the save: the player chooses before the game starts ----
