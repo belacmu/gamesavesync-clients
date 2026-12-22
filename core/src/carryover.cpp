@@ -1084,14 +1084,16 @@ namespace gss::carryover
             for (const auto &[rel, info] : local) { (void)info; if (!remote.count(rel)) { toDelete.push_back({&slot, rel, slot.key + "/" + rel}); } }
         }
 
-        const std::string stageBase = "carryover/stage/" + game + "/";
-        auto clear_stage = [&]()
+        const std::string stageBase = "carryover/stage/" + game + "/", undoBase = "carryover/undo/" + game + "/";
+        auto clear_under = [&](const std::string &base)
         {
             std::vector<FileEntry> entries;
             if (!m_files.exists(m_state) || !m_files.list(m_state, entries)) { return; }
-            for (const FileEntry &entry : entries) { if (entry.path.compare(0, stageBase.size(), stageBase) == 0) { m_files.remove(m_state, entry.path); } }
+            for (const FileEntry &entry : entries) { if (entry.path.compare(0, base.size(), base) == 0) { m_files.remove(m_state, entry.path); } }
         };
+        auto clear_stage = [&]() { clear_under(stageBase); };
         clear_stage();   // what an interrupted pull left behind
+        clear_under(undoBase);
 
         // 1. Each changed file is downloaded into a staging file on this device's own storage, converted to this device's form and checked against the manifest as
         //    it passes. Nothing here has been touched, and nothing is ever held whole.
@@ -1131,20 +1133,34 @@ namespace gss::carryover
 
         if (cancelled()) { clear_stage(); return stopped(); }
         tDownload = lap.take();
-        // 2. Keep what is about to be replaced: a copy on this device's own storage (the ones that lost a conflict are not pruned), used to undo a failed write.
+        // 2. Keep what is about to be replaced, as Carryover does: with cloud backups on, this device's saves as a backup in the cloud; with them off, a safety copy on
+        //    this device (the ones that lost a conflict are not pruned). Either way the files being replaced are also held here until the write has worked, to undo it.
+        const bool toCloud = m_keep > 0;
+        std::string backupName;
+        if (toCloud && !plan.local.files.empty() && (!toWrite.empty() || !toDelete.empty()))
+        {
+            std::string backupError;
+            if (!back_up_local(game, slots, plan.local, "local", backupName, backupError))
+            {
+                clear_stage();
+                return cancelled() ? stopped() : fail("This device's saves could not be backed up, so nothing was changed: " + backupError);
+            }
+        }
+        auto discard_backup = [&]() { if (!backupName.empty()) { m_cloud.remove(backups_dir(game) + "/" + backupName + ".zip"); } };
+        if (cancelled()) { discard_backup(); clear_stage(); return stopped(); }   // the saves were not touched: the backup of them is not wanted
         std::string folder;
         std::set<std::string> kept;
         auto keep_original = [&](const Change &change) -> bool
         {
             if (!m_files.exists(change.slot->root) || !open_local(m_files, change.slot->root, change.rel)) { return true; }   // not there: nothing to keep
-            if (folder.empty()) { folder = "carryover/safety/" + game + "/" + m_clock.stamp() + (keepSafetyCopy ? "-conflict" : ""); }
+            if (folder.empty()) { folder = toCloud ? undoBase + m_clock.stamp() : "carryover/safety/" + game + "/" + m_clock.stamp() + (keepSafetyCopy ? "-conflict" : ""); }
             if (!copy_file(m_files, change.slot->root, change.rel, m_state, folder + "/" + change.key)) { return false; }
             kept.insert(change.key);
             return true;
         };
-        for (const Change &change : toWrite) { if (!keep_original(change)) { clear_stage(); return fail("could not keep a copy of this device's saves, so nothing was changed"); } }
-        for (const Change &change : toDelete) { if (!keep_original(change)) { clear_stage(); return fail("could not keep a copy of this device's saves, so nothing was changed"); } }
-        if (!folder.empty())
+        for (const Change &change : toWrite) { if (!keep_original(change)) { discard_backup(); clear_stage(); return fail("could not keep a copy of this device's saves, so nothing was changed"); } }
+        for (const Change &change : toDelete) { if (!keep_original(change)) { discard_backup(); clear_stage(); return fail("could not keep a copy of this device's saves, so nothing was changed"); } }
+        if (!toCloud && !folder.empty())
         {
             // Old copies go, the ones that lost a conflict stay.
             std::vector<FileEntry> entries;
@@ -1159,7 +1175,7 @@ namespace gss::carryover
                     if (name.size() < 9 || name.compare(name.size() - 9, 9, "-conflict") != 0) { automatic.insert(name); }
                 }
                 std::vector<std::string> names(automatic.begin(), automatic.end());
-                const size_t keepCount = m_safety > 0 ? static_cast<size_t>(m_safety) : m_keep > 0 ? static_cast<size_t>(m_keep) : 5;
+                const size_t keepCount = m_safety > 0 ? static_cast<size_t>(m_safety) : 5;
                 for (size_t i = 0; i + keepCount < names.size(); ++i)
                 {
                     for (const FileEntry &entry : entries) { if (entry.path.compare(0, base.size() + names[i].size() + 1, base + names[i] + "/") == 0) { m_files.remove(m_state, entry.path); } }
@@ -1182,17 +1198,19 @@ namespace gss::carryover
         {
             if (!m_files.make_dirs(change.slot->root) || !copy_file(m_files, m_state, stageBase + change.key, change.slot->root, change.rel))
             {
-                undo(); clear_stage();
+                undo(); discard_backup(); clear_stage(); clear_under(undoBase);
                 return fail("could not write " + change.rel + ". This device's saves were put back as they were.");
             }
             done.push_back(&change);
         }
         for (const Change &change : toDelete)
         {
-            if (!m_files.remove(change.slot->root, change.rel)) { undo(); clear_stage(); return fail("could not remove " + change.rel + ". This device's saves were put back as they were."); }
+            if (!m_files.remove(change.slot->root, change.rel)) { undo(); discard_backup(); clear_stage(); clear_under(undoBase); return fail("could not remove " + change.rel + ". This device's saves were put back as they were."); }
             doneDeletes.push_back(&change);
         }
         clear_stage();
+        clear_under(undoBase);
+        if (toCloud) { prune_backups(game); }   // only now that the download worked
 
         // The files here changed (and so did their times): the signature is of what is on disk now.
         std::string after, signatureError;
@@ -1256,19 +1274,15 @@ namespace gss::carryover
         return true;
     }
 
-    Outcome Syncer::back_up_now(const std::string &game, const std::vector<Slot> &slots)
+    bool Syncer::back_up_local(const std::string &game, const std::vector<Slot> &slots, const Manifest &saves, const std::string &kind, std::string &name, std::string &error)
     {
-        std::string error;
-        if (!check_slots(game, slots, error)) { return fail(error); }
-        Manifest local;
-        if (!scan(m_files, m_codec, slots, local, error)) { return fail(error); }
-        if (local.files.empty()) { return fail("This device has no saves to back up."); }
-        // The saves of this device in the cloud's form (what a restore puts back), as a pinned backup: written as the files stream past, nothing held whole.
-        const std::string name = backup_name(m_clock.now(), m_device.name, "manual");
+        // A zip written as the files stream past; nothing is held whole. The files are in the cloud's form, which is what a restore on any device puts back.
+        name = backup_name(m_clock.now(), m_device.name, kind);
         std::unique_ptr<FileWriter> writer = m_cloud.begin_write(backups_dir(game) + "/" + name + ".zip");
-        if (!writer) { return fail("could not write the backup"); }
-        auto give_up = [&](const std::string &why) { writer->abort(); return fail(why); };
+        if (!writer) { error = "could not write the backup"; return false; }
+        auto give_up = [&](const std::string &why) { writer->abort(); error = why; return false; };
         ZipStream zip(*writer, m_clock.now());
+        Manifest local = saves;
         for (const auto &[key, want] : local.files)
         {
             const Slot *slot = nullptr;
@@ -1278,7 +1292,7 @@ namespace gss::carryover
             std::unique_ptr<FileReader> reader = open_local(m_files, slot->root, rel);
             if (!reader || !zip.begin_entry(key)) { return give_up("could not read " + key + " on this device"); }
             Digest digest;
-            const ByteSink sink = [&digest, &zip](const char *data, size_t size) { digest.add(data, size); return zip.write(data, size); };
+            const ByteSink sink = [this, &digest, &zip](const char *data, size_t size) { digest.add(data, size); return !cancelled() && zip.write(data, size); };
             std::string streamError;
             if (!stream_convert(slot->to_cloud, m_codec, rel, *reader, sink, streamError)) { return give_up("could not back up " + key + ": " + streamError); }
             if (digest.size != want.size || digest.sum.hex() != want.sha256) { return give_up(key + " changed while it was being backed up; try again"); }
@@ -1292,7 +1306,20 @@ namespace gss::carryover
         for (auto &[key, info] : local.files) { info.stored = 0; }
         const std::string manifestText = write_manifest(local);
         if (!zip.begin_entry("manifest.json") || !zip.write(manifestText.data(), manifestText.size()) || !zip.end_entry()) { return give_up("could not write the backup"); }
-        if (!zip.finish() || !writer->commit()) { return fail("could not write the backup"); }
+        if (!zip.finish() || !writer->commit()) { error = "could not write the backup"; return false; }
+        return true;
+    }
+
+    Outcome Syncer::back_up_now(const std::string &game, const std::vector<Slot> &slots)
+    {
+        std::string error;
+        if (!check_slots(game, slots, error)) { return fail(error); }
+        Manifest local;
+        if (!scan(m_files, m_codec, slots, local, error)) { return fail(error); }
+        if (local.files.empty()) { return fail("This device has no saves to back up."); }
+        // Carryover's "Back up now": pinned, so it is never pruned.
+        std::string name;
+        if (!back_up_local(game, slots, local, "manual", name, error)) { return fail(error); }
         if (!set_pinned(game, name, true, error)) { return fail(error); }
         Outcome out{true, false, false, "Backup saved and pinned: " + std::to_string(local.files.size()) + (local.files.size() == 1 ? " file." : " files.")};
         return out;
@@ -1482,7 +1509,7 @@ namespace gss::carryover
         if (!pulled.ok) { return fail("The cloud has the restored saves, but this device could not be updated: " + pulled.message); }
         pulled.changed_cloud = true;
         prune_backups(game);   // only now that the restore worked
-        pulled.message = "Restored the older save. Drive's previous save was backed up and kept (so this can be undone), and what this device had is kept as a safety copy.";
+        pulled.message = std::string("Restored the older save. Drive's previous save was backed up and kept (so this can be undone)") + (m_keep > 0 ? ", and what this device had is backed up there too." : ", and what this device had is kept as a safety copy.");
         return pulled;
     }
 

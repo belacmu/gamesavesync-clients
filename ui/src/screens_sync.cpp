@@ -1482,7 +1482,7 @@ namespace gssui
                     }
                     if (v.active) { ctx.nav.push(make_message("Already the active save", "This version is already the one every device uses.", Tone::Neutral)); return; }
                     ctx.nav.push(make_dialog(m_carryover ? "Restore this older save?" : "Restore this version?",
-                                             m_carryover ? "The save from " + format_time(v.time) + " (" + v.device + ") replaces the one on Drive and on every device. What Drive has now is backed up first, so you can undo this, and what this device has is kept as a safety copy."
+                                             m_carryover ? "The save from " + format_time(v.time) + " (" + v.device + ") replaces the one on Drive and on every device. What Drive has now is backed up first, so you can undo this, and what this device has is " + (ctx.model.keep() > 0 ? "backed up too." : "kept as a safety copy.")
                                                          : "The save from " + format_time(v.time) + " (" + v.device + ") becomes the active save on every device. A backup of the saves on this device is made first.",
                                              {{"Cancel", Tone::Neutral}, {"Restore", Tone::Warn}},
                                              [this, name](Ctx &c, int choice) { if (choice == 1) { restore(c, name); } }, Tone::Warn));

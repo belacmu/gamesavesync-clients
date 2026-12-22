@@ -459,7 +459,9 @@ void test_drive_streaming()
         CHECK(sync(pc, pcSlot, carryover::Action::Pull));
         std::string pcBack;
         CHECK(pcDisk.read("/pc", "Farm_1/Farm_1", pcBack) && pcBack == day8);
-        CHECK_EQ(sw.backups("g1").size(), size_t(1));
+        size_t cloudBackups = 0, localBackups = 0;   // one of the cloud's day 6 (before the Switch's upload); the PC's download had nothing to back up
+        for (const std::string &name : sw.backups("g1")) { (name.find("_local") == std::string::npos ? cloudBackups : localBackups) += 1; }
+        CHECK_EQ(cloudBackups, size_t(1));
         // a 3.4 MB file moved in both directions, and nothing bigger than a chunk was ever in one request or one answer
         CHECK(rig.server.largest_request_body <= CHUNK + 1024);
         CHECK(rig.server.largest_response_body <= CHUNK);

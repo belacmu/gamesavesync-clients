@@ -420,8 +420,9 @@ namespace gssui
                             if (ctx.model.keep() > 0) { out.push_back({"Backups to keep per game", std::to_string(ctx.model.keep()), true, [](Ctx &c) { open_backup_count(c); }, [](Ctx &c, int d) { step_backups(c, d); }}); }
                         }
                         else { out.push_back({"Versions kept per device", std::to_string(ctx.model.keep()), true, [](Ctx &c) { step_keep(c, 1); }, [](Ctx &c, int d) { step_keep(c, d); }}); }
-                        // Carryover's layout also has Carryover's own second setting (0.8.2): the copies of this device's saves kept on it before a download replaces them.
-                        if (carryover_enabled(ctx.model)) { out.push_back({"Copies of saves kept on this device", std::to_string(ctx.model.safety_copies()), true, [](Ctx &c) { step_safety(c, 1); }, [](Ctx &c, int d) { step_safety(c, d); }}); }
+                        // Carryover's layout also has Carryover's own second setting (0.8.2): the copies of this device's saves kept on it before a download replaces them, when cloud
+                        // backups are off (on, those backups go to the cloud and there are no copies here).
+                        if (carryover_enabled(ctx.model) && ctx.model.keep() <= 0) { out.push_back({"Copies of saves kept on this device", std::to_string(ctx.model.safety_copies()), true, [](Ctx &c) { step_safety(c, 1); }, [](Ctx &c, int d) { step_safety(c, d); }}); }
                         out.push_back({"Share saves with Carryover", carryover_enabled(ctx.model) ? "on" : "off", true, [](Ctx &c) { open_carryover(c); }, nullptr});
                         out.push_back({"Files are kept in", short_path(ctx.model.plat.data_dir, 44), false, nullptr, nullptr});
                         out.push_back({"View the log", "", true, [](Ctx &c) { c.nav.push(make_log()); }, nullptr});

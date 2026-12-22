@@ -203,6 +203,8 @@ namespace gss::carryover
             std::shared_ptr<std::atomic<bool>> m_cancel;
             Outcome push(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool pinBackup);
             Outcome pull(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool keepSafetyCopy);
+            /// This device's saves as a backup of the given kind ("local": a download is about to replace them; "manual": asked for), in the cloud's form; `name` gets its name.
+            bool back_up_local(const std::string &game, const std::vector<Slot> &slots, const Manifest &local, const std::string &kind, std::string &name, std::string &error);
             bool back_up_cloud(const std::string &game, const Manifest &remote, bool pin, std::string &error);
             void prune_backups(const std::string &game);
             bool list_cloud_files(const std::string &dir, const std::string &prefix, std::vector<std::string> &out);

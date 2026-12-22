@@ -241,8 +241,9 @@ void test_carryover()
         CHECK(!w.diskA.read("/a/saves", "Farm/SaveGameInfo", gone));   // the deletion followed
         CHECK(w.sync(w.a, w.slotsA, Action::None));
         CHECK(w.sync(w.b, w.slotsB, Action::None));
-        // a push that changed the cloud left a backup of what was there before (with cloud backups on)
-        const std::vector<std::string> backups = w.a.backups("stardew");
+        // a push that changed the cloud left a backup of what was there before (with cloud backups on); a download one of what the device had
+        std::vector<std::string> backups;
+        for (const std::string &name : w.a.backups("stardew")) { if (name.size() > 6 && name.compare(name.size() - 6, 6, "_cloud") == 0) { backups.push_back(name); } }
         CHECK_EQ(backups.size(), size_t(1));
         std::map<std::string, std::string> zip;
         CHECK(read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", backups[0] + ".zip"), zip));
@@ -355,12 +356,31 @@ void test_carryover()
         w.diskA.put("/a/saves", "Farm/Farm", "A played");
         w.diskB.put("/b/saves", "Farm/Farm", "B played");
         CHECK(w.sync(w.b, w.slotsB, Action::Push));
-        // A takes the cloud's: A's own saves are kept on A, and are not pruned like an ordinary safety copy
+        // A takes the cloud's, with cloud backups on: A's own saves are kept as a backup in the cloud, as Carryover does, and nothing is left on A
         CHECK(w.sync(w.a, w.slotsA, Action::Conflict, Resolution::KeepCloud));
         CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Farm"), std::string("B played"));
         bool kept = false;
-        for (const auto &[path, data] : w.diskA.data) { if (path.find("/state/carryover/safety/stardew/") == 0 && path.find("-conflict/") != std::string::npos && data == "A played") { kept = true; } }
+        for (const std::string &name : w.a.backups("stardew"))
+        {
+            std::map<std::string, std::string> zip;
+            if (name.size() > 6 && name.compare(name.size() - 6, 6, "_local") == 0 && read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm/Farm"] == "A played") { kept = true; }
+        }
         CHECK(kept);
+        for (const auto &[path, data] : w.diskA.data) { (void)data; CHECK(path.find("/state/carryover/safety/") != 0 && path.find("/state/carryover/undo/") != 0); }
+
+        // with backups off the same is a safety copy on the device, not pruned like an ordinary one, and nothing about it in the cloud
+        Syncer noBackups{w.cloudA, w.diskA, w.clockA, Device{"dev-a", "Switch"}, "/state", 0};
+        w.diskA.put("/a/saves", "Farm/Farm", "A played again");
+        w.diskB.put("/b/saves", "Farm/Farm", "B played again");
+        CHECK(w.sync(w.b, w.slotsB, Action::Push));
+        const size_t before = w.a.backups("stardew").size();
+        Plan plan; std::string error;
+        CHECK(noBackups.plan("stardew", w.slotsA, plan, error) && plan.action == Action::Conflict);
+        CHECK(noBackups.apply("stardew", w.slotsA, plan, Resolution::KeepCloud).ok);
+        kept = false;
+        for (const auto &[path, data] : w.diskA.data) { if (path.find("/state/carryover/safety/stardew/") == 0 && path.find("-conflict/") != std::string::npos && data == "A played again") { kept = true; } }
+        CHECK(kept);
+        CHECK_EQ(w.a.backups("stardew").size(), before);
     }
 
     // ---- the folder that vanished must never erase the cloud ----------------------------------------------------------
@@ -454,6 +474,7 @@ void test_carryover()
         w.diskA.fail_on = 0;
         CHECK_EQ(read(w.diskA, "/a/saves", "Farm/One"), std::string("one v1"));
         CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Two"), std::string("two v1"));
+        for (const std::string &name : w.a.backups("stardew")) { CHECK(name.find("_local") == std::string::npos); }   // the saves are as they were: no backup of them is left
         CHECK(w.sync(w.a, w.slotsA, Action::Pull));          // and it can simply be tried again
         CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Two"), std::string("two v2"));
     }
@@ -601,11 +622,15 @@ void test_carryover()
         CHECK(run(pcSide, pcSlots, Action::Push));
         CHECK(run(switchSide, swSlots, Action::Conflict));                                // left alone
         CHECK_EQ(unpack(read(switchDisk, "/save", "Farm_1/Farm_1")), day8 + "more");
-        CHECK(run(switchSide, swSlots, Action::Conflict, Resolution::KeepCloud));         // takes the PC's, converted, keeps its own on the device
+        CHECK(run(switchSide, swSlots, Action::Conflict, Resolution::KeepCloud));         // takes the PC's, converted, keeps its own as a backup in the PC's form
         CHECK_EQ(unpack(read(switchDisk, "/save", "Farm_1/Farm_1")), day6);
         bool kept = false;
-        for (const auto &[path, data] : switchDisk.data) { if (path.find("-conflict/") != std::string::npos && data == pack(day8 + "more")) { kept = true; } }
-        CHECK(kept);                                                                      // the Switch's own bytes, exactly as they were
+        for (const std::string &name : switchSide.backups("stardew"))
+        {
+            std::map<std::string, std::string> zip;
+            if (name.find("_local") != std::string::npos && read_zip(read(cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm_1/Farm_1"] == day8 + "more") { kept = true; }
+        }
+        CHECK(kept);                                                                      // converted: any device can restore it
         // no codec on a device that needs one: refused, nothing touched
         Syncer noCodec(cloud, switchDisk, swClock, Device{"sw-2", "Other"}, "/state2", 3);
         Plan p2; std::string e2;

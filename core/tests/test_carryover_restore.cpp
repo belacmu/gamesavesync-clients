@@ -148,7 +148,8 @@ void test_carryover_restore()
         CHECK(w.sync(w.a, w.slotsA, Action::Push));        // the cloud's day 1 is backed up
         CHECK(w.sync(w.b, w.slotsB, Action::Pull));
 
-        const std::vector<Syncer::BackupInfo> list = w.a.list_backups("stardew");
+        std::vector<Syncer::BackupInfo> list;
+        for (const Syncer::BackupInfo &b : w.a.list_backups("stardew")) { if (b.kind == "cloud") { list.push_back(b); } }   // (a download also backs up what that device had)
         CHECK_EQ(list.size(), size_t(1));
         CHECK(list.size() == 1 && list[0].kind == "cloud" && list[0].device == "Switch" && list[0].time > 1794999999 && list[0].time < 1795000200);
         const std::string wanted = list.empty() ? std::string() : list[0].name;
@@ -170,7 +171,10 @@ void test_carryover_restore()
         std::string extra;
         CHECK(!w.diskA.read("/a/saves", "Farm/Extra", extra));
         CHECK(w.manifest_text() != before);
-        CHECK(w.safety_copies() > 0);                                            // what the device had is kept on it
+        CHECK_EQ(w.safety_copies(), 0);                                          // cloud backups are on: what the device had went to the cloud, not onto it
+        bool had = false;
+        for (const Syncer::BackupInfo &b : w.a.list_backups("stardew")) { if (b.kind == "local" && b.device == "Switch") { had = true; } }
+        CHECK(had);
         // the cloud's day 2 is in a pinned backup of its own, so the restore can be undone
         std::vector<std::string> pinned;
         const std::vector<std::string> names = w.a.backups("stardew", &pinned);
