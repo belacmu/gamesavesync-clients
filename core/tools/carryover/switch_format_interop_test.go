@@ -10,6 +10,7 @@ package syncer
 // Uses the helpers of engine_test.go. It does not run without GSS_INTEROP_BIN and GSS_RECIPE.
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/zlib"
 	"io"
@@ -175,17 +176,26 @@ func switchFormatWithPC(t *testing.T, format int) {
 	raw, err = os.ReadFile(filepath.Join(switchSaves, "Farm_1", "Farm_1"))
 	require.NoError(t, err)
 	require.Equal(t, day6+"pc day 9", unzl(t, raw))
-	// and the Switch's own bytes were kept on the Switch
+	// and the Switch's own save was kept: with backups on, as a "local" backup in the cloud (Carryover does the same), in the PC's form so any device can restore it
 	kept := false
-	_ = filepath.Walk(state, func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() && strings.Contains(p, "-conflict") {
-			b, _ := os.ReadFile(p)
-			if unzl2(b) == day8+"switch day 9" {
-				kept = true
+	zips, err := filepath.Glob(filepath.Join(cloudDir, "games", gameID, "backups", "*_local.zip"))
+	require.NoError(t, err)
+	for _, name := range zips {
+		z, err := zip.OpenReader(name)
+		require.NoError(t, err)
+		for _, f := range z.File {
+			if f.Name != "saves/Farm_1/Farm_1" {
+				continue
 			}
+			r, err := f.Open()
+			require.NoError(t, err)
+			b, err := io.ReadAll(r)
+			require.NoError(t, err)
+			require.NoError(t, r.Close())
+			kept = kept || string(b) == day8+"switch day 9"
 		}
-		return nil
-	})
+		require.NoError(t, z.Close())
+	}
 	require.True(t, kept, "the Switch's own save was not kept")
 }
 

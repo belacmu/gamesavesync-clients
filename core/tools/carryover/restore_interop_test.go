@@ -106,4 +106,18 @@ func TestRestoreInteropWithGSS(t *testing.T) {
 	require.Equal(t, "1", ok)
 	require.Equal(t, "pull", action)
 	require.Equal(t, "only in day 2", read(t, oursSaves, "Farm/Extra"))
+
+	// With backups on, that download first backed up what we had (day 1) as a "local" backup, as Carryover's own does: it lists it as one and can restore it.
+	backups, err = deck.ListBackups(ctx, "game1")
+	require.NoError(t, err)
+	localName := ""
+	for _, b := range backups {
+		if b.Kind == "local" && b.DeviceName == "Switch" {
+			localName = b.Name // newest first
+			break
+		}
+	}
+	require.NotEmpty(t, localName, "we made no backup of this device's saves before downloading")
+	require.NoError(t, deck.RestoreBackup(ctx, deckJob, localName))
+	require.Equal(t, "deck day 1", read(t, deckSaves, "Farm/Farm"))
 }
