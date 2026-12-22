@@ -253,6 +253,28 @@ namespace gssui
                 const gss::carryover::LaunchConfig now = g->location->launch;
                 const std::vector<std::string> processes = g->location->processes;
                 auto shown = [](const std::string &text) { return text.empty() ? std::string("not set") : text; };
+                const std::string current = g->recipe.name;
+                rows.push_back({"Name", current, true, [id, current](Ctx &c)
+                    {
+                        c.nav.push(make_text_input("Name", current, 80, [id, current](Ctx &c1, const std::string &text)
+                        {
+                            const size_t first = text.find_first_not_of(" \t"), last = text.find_last_not_of(" \t");
+                            const std::string name = first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
+                            if (name.empty() || name == current) { return; }   // Carryover does not save a game without a name
+                            const std::string libraryId = carryover_enabled(c1.model) ? carryover_library_id(c1.model, id) : std::string();
+                            c1.nav.push(make_working("Name", "Saving...",
+                                [id, libraryId, name](Model &m, std::string &e) { return carryover_rename_game(m, id, libraryId, name, e); },
+                                [id, name](Ctx &c2, bool ok, const std::string &problem)
+                                {
+                                    if (!ok) { c2.nav.push(make_message("Not renamed", problem, Tone::Warn)); return; }
+                                    c2.model.reload_recipes();
+                                    c2.model.revision++;
+                                    c2.model.add_log("Renamed to " + name);
+                                    c2.nav.pop();   // the page's title carries the old name
+                                    c2.nav.push(make_game_edit(name, id));
+                                }));
+                        }));
+                    }});
                 // Asks for a line of text and stores it in the field `field` of the launch.
                 auto ask = [id, now, processes](const std::string &title, std::string gss::carryover::LaunchConfig::*field)
                 {

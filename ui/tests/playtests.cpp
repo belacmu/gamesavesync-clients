@@ -319,6 +319,38 @@ int main()
         check(cloud_save(cloud) == "progress from the game", "the next Sync all uploads it: " + cloud_save(cloud));
     }
 
+    // ---- renaming a game: here, into the shared library, and picking up a rename made elsewhere ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; });
+        a.running = false; a.pump([&]() { return !a.marker(); }, 10000); a.wait(500);
+        const auto library_name = [&cloud]()
+        {
+            std::string text; cloud.read("/cloud", "library.json", text);
+            gss::Json json; gss::Json::parse(text, json);
+            return json.get("games").items().empty() ? std::string() : json.get("games").items()[0].get("name").str();
+        };
+        std::string error;
+        const std::string libraryId = carryover_library_id(a.app->model(), "insaniquarium");
+        check(!libraryId.empty() && carryover_rename_game(a.app->model(), "insaniquarium", libraryId, "Fish Tank", error), "rename: " + error);
+        a.app->model().reload_recipes();
+        check(library_name() == "Fish Tank" && a.app->model().find("insaniquarium")->recipe.name == "Fish Tank", "the new name is in the shared library and shown here: " + library_name());
+
+        // the PC renames it: the next sync that looks at the library shows the new name
+        std::string text; cloud.read("/cloud", "library.json", text);
+        const size_t at = text.find("Fish Tank");
+        check(at != std::string::npos, "the name is in library.json");
+        text.replace(at, 9, "Aquarium!");
+        cloud.write("/cloud", "library.json", text);
+        clock.time += 8 * 24 * 3600;                 // the device's record of the game is old enough to be read again
+        a.set_save("played later");
+        a.press(Key::Alt2);                           // "Sync all"
+        a.pump([&]() { return a.app->model().find("insaniquarium")->recipe.name == "Aquarium!"; }, 10000);
+        check(a.app->model().find("insaniquarium")->recipe.name == "Aquarium!", "a rename made on the PC is picked up: " + a.app->model().find("insaniquarium")->recipe.name);
+    }
+
     // ---- both devices changed the save: the player chooses before the game starts ----
     {
         MemoryFiles cloud; gss::FakeClock clock;
@@ -845,7 +877,7 @@ int main()
         sw.press(Key::Down); sw.press(Key::Right); sw.press(Key::Accept);   // the buttons: Sync now, Edit, More
         sw.wait(300);
         check(sw.app->screen_depth() == 3, "Edit opens its page");
-        sw.press(Key::Down);                                     // past the "Launch on this device" heading
+        sw.press(Key::Down); sw.press(Key::Down);                // past "Name" and the "Launch on this device" heading
         sw.press(Key::Accept);                                   // Executable
         sw.wait(400);
         check(sw.app->screen_depth() == 4, "Executable asks what kind of thing starts the game (on a Switch)");
@@ -910,7 +942,7 @@ int main()
         sw.wait(400);
         sw.press(Key::Down); sw.press(Key::Right); sw.press(Key::Right); sw.press(Key::Accept);   // the buttons are now Play, Sync now, Edit
         sw.wait(300);
-        sw.press(Key::Down); sw.press(Key::Accept);              // Executable
+        sw.press(Key::Down); sw.press(Key::Down); sw.press(Key::Accept);   // past "Name" and the heading: Executable
         sw.wait(300);
         sw.press(Key::Down); sw.press(Key::Accept);              // "A game or shortcut on the console"
         sw.pump([&]() { return sw.app->screen_depth() == 4; }, 3000);
@@ -1817,7 +1849,7 @@ int main()
         d.press(Key::Accept);
         d.pump([&]() { return false; }, 300);
         check(d.app->screen_title().rfind("Edit ", 0) == 0, "Edit opens its page: " + d.app->screen_title());
-        d.press(Key::Down); d.press(Key::Down);                      // the heading, "Where its saves are on this device", "Save locations"
+        d.press(Key::Down); d.press(Key::Down); d.press(Key::Down);  // "Name", the heading, "Where its saves are on this device", "Save locations"
         d.press(Key::Accept);
         d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0; }, 3000);
         check(d.app->screen_title().rfind("Save locations of", 0) == 0, "the Edit page opens the save locations: " + d.app->screen_title());

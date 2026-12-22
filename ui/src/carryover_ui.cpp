@@ -525,6 +525,7 @@ namespace gssui
         if (stored.has("link_game_id")) { entry.set("link_game_id", stored.get("link_game_id").str()); }
         if (stored.has("link_emulator_name")) { entry.set("link_emulator_name", stored.get("link_emulator_name").str()); }
         if (!choice.empty()) { entry.set("choice", choice); }
+        if (!reg.name.empty()) { entry.set("name", reg.name); }   // the library's name for the game is the one shown
         games.set(gameId, entry);
         file.set("games", games);
         save_file(model, file);
@@ -552,6 +553,34 @@ namespace gssui
         std::lock_guard<std::mutex> lock(g_mutex);
         const gss::Json entry = load_file(model).get("games").get(gameId);
         return entry.get("game_id").str().empty() ? entry.get("link_game_id").str() : entry.get("game_id").str();
+    }
+
+    std::map<std::string, std::string> carryover_names(Model &model)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        std::map<std::string, std::string> out;
+        const gss::Json file = load_file(model);
+        for (const auto &[id, entry] : file.get("games").members())
+        {
+            const std::string name = entry.get("name").str();
+            if (!name.empty()) { out[id] = name; }
+        }
+        return out;
+    }
+
+    bool carryover_rename_game(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &name, std::string &error)
+    {
+        if (name.empty()) { error = "Give the game a name to save it"; return false; }
+        if (!libraryId.empty() && !edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.rename_game(libraryId, name, now, e); return e.empty(); }, error)) { return false; }
+        std::lock_guard<std::mutex> lock(g_mutex);
+        gss::Json file = load_file(model);
+        gss::Json games = file.get("games").is_object() ? file.get("games") : gss::Json::object();
+        gss::Json entry = games.get(gameId).is_object() ? games.get(gameId) : gss::Json::object();
+        entry.set("name", name);
+        games.set(gameId, entry);
+        file.set("games", games);
+        save_file(model, file);
+        return true;
     }
 
     std::string carryover_bound_slot(Model &model, const std::string &gameId)

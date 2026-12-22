@@ -404,6 +404,8 @@ namespace gssui
                 games.push_back(std::move(game));
             }
         }
+        // A renamed game is shown (and registered) under its new name, not the recipe's.
+        for (const auto &[id, name] : carryover_names(*this)) { if (GameEntry *game = find(id)) { game->recipe.name = name; } }
         std::sort(games.begin(), games.end(), [](const GameEntry &a, const GameEntry &b) { return gss::name_less(a.recipe.name, b.recipe.name); });
     }
 

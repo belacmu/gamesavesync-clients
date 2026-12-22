@@ -725,6 +725,17 @@ namespace gss::carryover
         return id;
     }
 
+    bool Library::rename_game(const std::string &gameId, const std::string &name, const std::string &now, std::string &error)
+    {
+        if (name.empty()) { error = "Give the game a name to save it"; return false; }   // Carryover's words
+        Json *node = game_node(gameId);
+        if (!node) { error = "the game is not in the library"; return false; }
+        if (node->get("name").str() == name) { return false; }
+        node->set("name", name);
+        node->set("updatedAt", now);
+        return true;
+    }
+
     bool Library::ensure_native_slot(const std::string &gameId, const SlotInfo &slot, const std::string &now, std::string &error)
     {
         if (!valid_slot_key(slot.key)) { error = "\"" + slot.key + "\" is not a usable save slot name"; return false; }
@@ -1094,6 +1105,7 @@ namespace gss::carryover
         if (!library.set_slot_path(result.game_id, device, "", result.slot.key, savePath, now, error) && !error.empty()) { return false; }
         fill_others(library, result, device, "");
         result.cloud_key = result.game_id;
+        if (library.game(result.game_id, game)) { result.name = game.name; }
         out = std::move(result);
         return true;
     }
@@ -1152,6 +1164,7 @@ namespace gss::carryover
         fill_others(library, result, device, result.emulator_id);
         if (move && !library.clear_device_paths(result.game_id, device, "", now, error) && !error.empty()) { return false; }   // out of the PC group
         result.cloud_key = library.cloud_key(result.game_id, result.emulator_id);
+        if (library.game(result.game_id, game)) { result.name = game.name; }
         out = std::move(result);
         return true;
     }

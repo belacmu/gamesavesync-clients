@@ -210,6 +210,8 @@ namespace gss::carryover
             std::vector<TrashedGame> trash() const;
             /// Moves a game to the trash on every device. Deleting one that is already in the trash changes nothing.
             bool delete_game(const std::string &gameId, const std::string &now, std::string &error);
+            /// Carryover's editor saving a new name. False with an empty `error` when it already has it.
+            bool rename_game(const std::string &gameId, const std::string &name, const std::string &now, std::string &error);
             /// Takes a game out of the trash with its settings as they were. False, with `error`, for one whose settings are gone.
             bool restore_game(const std::string &gameId, const std::string &now, std::string &error);
             /// Deletes a game for good, live or in the trash: only what identifies it stays. Its cloud saves are not touched.
@@ -263,6 +265,7 @@ namespace gss::carryover
         /// The game's other slots, and this device's folder for each that has one: a game with several save locations syncs them all.
         std::vector<SlotInfo> others;
         std::map<std::string, std::string> other_paths;
+        std::string name;        // what the library calls the game (it may have been renamed on another device)
     };
 
     struct GameSpec

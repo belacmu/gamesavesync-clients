@@ -656,6 +656,12 @@ void test_carryover_trash()
     CHECK(!library.delete_game("g-live", "2026-12-18T11:00:00.000Z", error) && error.empty());
     CHECK(parse_json(library.dump()).get("games").items()[0].get("deletedAt").str() == NOW);
     CHECK(!library.delete_game("nope", NOW, error) && !error.empty());
+
+    // renaming: Carryover's editor; a second identical rename changes nothing, and a game needs a name
+    error.clear();
+    CHECK(!library.rename_game("nope", "Other", NOW, error) && !error.empty());
+    error.clear();
+    CHECK(!library.rename_game("g-live", "", NOW, error) && !error.empty());
     error.clear();
 
     // restore: the settings are as they were; a game that is not in the trash changes nothing; one whose settings are gone is refused

@@ -354,6 +354,14 @@ namespace gssui
             }
             Entry &e = m_entries[item.id];
             if (item.type == Item::Type::Sync) { m_finishing.erase(item.id); }
+            if (item.type == Item::Type::Sync)
+            {
+                // The sync may have learned that the game was renamed on another device.
+                const std::map<std::string, std::string> names = carryover_names(m_model);
+                const auto renamed = names.find(item.id);
+                const GameEntry *known = m_model.find(item.id);
+                if (known && renamed != names.end() && renamed->second != known->recipe.name) { m_model.reload_recipes(); ++m_model.revision; }
+            }
             if (item.type == Item::Type::Sync && !item.waiting && m_batch.erase(item.id) && m_batch.empty()) { m_model.add_log("Synced " + std::to_string(m_batchTotal) + (m_batchTotal == 1 ? " game" : " games")); }
             if (item.type == Item::Type::Scan)
             {

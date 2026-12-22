@@ -234,6 +234,8 @@ namespace gssui
         CloudService *cloud{};
     };
 
+    struct Model;
+
     class App
     {
         public:
@@ -247,6 +249,8 @@ namespace gssui
             bool wants_quit() const;
             /// How many screens are stacked (1 = the home screen). For tests.
             int screen_depth() const;
+            /// The app's state. For tests.
+            Model &model();
             /// The title of the screen on top (a game's screen is titled with the game's name). For tests.
             std::string screen_title() const;
             /// True while a background job (a network check, a sync) is running.

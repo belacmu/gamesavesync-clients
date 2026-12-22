@@ -5,6 +5,7 @@
 #include "gss/carryover_library.hpp"
 #include "gss/sync.hpp"
 
+#include <map>
 #include <vector>
 
 #include <string>
@@ -66,6 +67,11 @@ namespace gssui
 
     /// The shared library's id for a game on this device: the one it is bound to or was linked to. "" when it has not joined the shared library yet.
     std::string carryover_library_id(Model &model, const std::string &gameId);
+
+    /// Names that replace a recipe's on this device: the game was renamed, here or (as the shared library says) on another device.
+    std::map<std::string, std::string> carryover_names(Model &model);
+    /// Carryover's editor saving a new name: written into the shared library for every device when the game is in it (`libraryId` not empty), and kept here.
+    bool carryover_rename_game(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &name, std::string &error);
 
     /// Carryover's Trash, as its Delete game and Trash page do them. All of these talk to the cloud (call them from a worker) and change the shared library, so
     /// every device sees it: a deleted game goes to the trash with all its settings and stays restorable for 30 days; saves and backups on Drive are not touched.
