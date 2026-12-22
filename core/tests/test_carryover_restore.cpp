@@ -175,10 +175,10 @@ void test_carryover_restore()
         bool had = false;
         for (const Syncer::BackupInfo &b : w.a.list_backups("stardew")) { if (b.kind == "local" && b.device == "Switch") { had = true; } }
         CHECK(had);
-        // the cloud's day 2 is in a pinned backup of its own, so the restore can be undone
+        // the cloud's day 2 is in a backup of its own, so the restore can be undone; neither it nor the device's is pinned (Carryover pins neither)
         std::vector<std::string> pinned;
         const std::vector<std::string> names = w.a.backups("stardew", &pinned);
-        CHECK(names.size() >= 2 && !pinned.empty());
+        CHECK(names.size() >= 2 && pinned.empty());
         // the other device follows, then both are in step
         CHECK(w.sync(w.b, w.slotsB, Action::Pull));
         CHECK_EQ(read(w.diskB, "/b/saves", "Farm/Farm"), std::string("day 1"));

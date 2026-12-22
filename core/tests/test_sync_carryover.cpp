@@ -107,9 +107,11 @@ void test_sync_carryover()
     out = sw.execute(swTarget, plan, Resolution::Skip);
     CHECK(out.ok && !out.changed_local && !out.changed_cloud);
     CHECK_EQ(unpack(read(swDisk, "/save", "Farm_1/Farm_1")), std::string("<SaveGame>switch day 9</SaveGame>"));
-    out = sw.execute(swTarget, plan, Resolution::LocalActive);                       // keep the Switch's: the PC's copy goes to a pinned backup
+    out = sw.execute(swTarget, plan, Resolution::LocalActive);                       // keep the Switch's: the PC's copy goes to a backup
     CHECK(out.ok && out.changed_cloud);
-    CHECK_EQ(cloudDisk.data["/cloud/games/" + binding.key + "/pinned.json"].empty(), false);
+    bool keptCloud = false;
+    for (const auto &[path, data] : cloudDisk.data) { (void)data; if (path.find("/cloud/games/" + binding.key + "/backups/") == 0 && path.find("_cloud.zip") != std::string::npos) { keptCloud = true; } }
+    CHECK(keptCloud);
     CHECK(plan_of(pc, pcTarget, plan) && plan.action == Action::Download);
     CHECK(pc.execute(pcTarget, plan).ok);
     CHECK_EQ(read(pcDisk, "/pc", "Farm_1/Farm_1"), std::string("<SaveGame>switch day 9</SaveGame>"));

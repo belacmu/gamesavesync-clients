@@ -269,26 +269,57 @@ void test_carryover()
         const Outcome left = w.a.apply("stardew", w.slotsA, plan);
         CHECK(left.ok && !left.changed_cloud && !left.changed_local);
         CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Farm"), std::string("A played"));
-        // A keeps its own: B's cloud copy is backed up and pinned
+        // A keeps its own: B's cloud copy is backed up, unpinned, as Carryover does
         const Outcome keepLocal = w.a.apply("stardew", w.slotsA, plan, Resolution::KeepLocal);
         CHECK(keepLocal.ok && keepLocal.changed_cloud);
         std::vector<std::string> pinned;
         const std::vector<std::string> names = w.a.backups("stardew", &pinned);
-        CHECK(!pinned.empty());
-        bool found = false;
-        for (const std::string &name : names)
+        CHECK(pinned.empty());
+        auto holds = [&](const std::vector<std::string> &list)
         {
-            std::map<std::string, std::string> zip;
-            if (read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm/Farm"] == "B played") { found = true; CHECK(std::find(pinned.begin(), pinned.end(), name) != pinned.end()); }
-        }
-        CHECK(found);
-        // many more pushes never prune the pinned one
+            for (const std::string &name : list) { std::map<std::string, std::string> zip; if (read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm/Farm"] == "B played") { return true; } }
+            return false;
+        };
+        CHECK(holds(names));
+        // later pushes prune it like any other (3 kept)
         for (int i = 0; i < 8; ++i) { w.diskA.put("/a/saves", "Farm/Farm", "A " + std::to_string(i)); w.clockA.time += 5; CHECK(w.sync(w.a, w.slotsA, Action::Push)); }
-        const std::vector<std::string> after = w.a.backups("stardew", &pinned);
-        CHECK(after.size() <= 3 + pinned.size());
-        found = false;
-        for (const std::string &name : after) { std::map<std::string, std::string> zip; if (read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm/Farm"] == "B played") { found = true; } }
-        CHECK(found);
+        CHECK_EQ(w.a.backups("stardew").size(), size_t(3));
+        CHECK(!holds(w.a.backups("stardew")));
+    }
+    {
+        // with backups off, the cloud saves a conflict replaces are kept as "conflict" backups: the last 5, nothing else pruned
+        World w;
+        Syncer offA{w.cloudA, w.diskA, w.clockA, Device{"dev-a", "Switch"}, "/state", 0};
+        Syncer offB{w.cloudB, w.diskB, w.clockB, Device{"dev-b", "Handheld"}, "/state", 0};
+        w.diskA.put("/a/saves", "Farm/Farm", "day 1");
+        CHECK(w.sync(offA, w.slotsA, Action::Push));
+        CHECK(w.sync(offB, w.slotsB, Action::Pull));
+        CHECK(offA.back_up_now("stardew", w.slotsA).ok);
+        for (int i = 0; i < 7; ++i)
+        {
+            w.clockA.time += 100; w.clockB.time += 100;
+            w.diskB.put("/b/saves", "Farm/Farm", "B " + std::to_string(i));
+            CHECK(w.sync(offB, w.slotsB, Action::Push));
+            w.diskA.put("/a/saves", "Farm/Farm", "A " + std::to_string(i));
+            Plan plan; std::string error;
+            CHECK(offA.plan("stardew", w.slotsA, plan, error) && plan.action == Action::Conflict);
+            CHECK(offA.apply("stardew", w.slotsA, plan, Resolution::KeepLocal).ok);
+            CHECK(w.sync(offB, w.slotsB, Action::Pull));
+        }
+        int conflicts = 0, manual = 0, other = 0;
+        std::string oldest;
+        for (const Syncer::BackupInfo &b : offA.list_backups("stardew"))
+        {
+            if (b.on_device) { continue; }
+            if (b.kind == "conflict") { ++conflicts; oldest = b.name; CHECK(!b.pinned); }
+            else if (b.kind == "manual") { ++manual; }
+            else { ++other; }
+        }
+        CHECK_EQ(conflicts, 5);
+        CHECK_EQ(manual, 1);
+        CHECK_EQ(other, 0);
+        std::map<std::string, std::string> zip;
+        CHECK(read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", oldest + ".zip"), zip) && zip["saves/Farm/Farm"] == "B 2");
     }
     {
         // "Back up now": this device's saves as a pinned backup of kind "manual"; pin, unpin, delete; and a restore from it
@@ -344,7 +375,7 @@ void test_carryover()
         for (const std::string &name : names)
         {
             std::map<std::string, std::string> zip;
-            if (read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm/Farm"] == "B played") { found = true; CHECK(std::find(pinned.begin(), pinned.end(), name) != pinned.end()); }
+            if (read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", name + ".zip"), zip) && zip["saves/Farm/Farm"] == "B played") { found = true; CHECK(name.find("_conflict") != std::string::npos && pinned.empty()); }
         }
         CHECK(found);
     }
@@ -368,19 +399,60 @@ void test_carryover()
         CHECK(kept);
         for (const auto &[path, data] : w.diskA.data) { (void)data; CHECK(path.find("/state/carryover/safety/") != 0 && path.find("/state/carryover/undo/") != 0); }
 
-        // with backups off the same is a safety copy on the device, not pruned like an ordinary one, and nothing about it in the cloud
+        // with backups off the same is a safety copy on the device (all of its saves, in a zip), pruned by count like any other, and nothing about it in the cloud
         Syncer noBackups{w.cloudA, w.diskA, w.clockA, Device{"dev-a", "Switch"}, "/state", 0};
-        w.diskA.put("/a/saves", "Farm/Farm", "A played again");
-        w.diskB.put("/b/saves", "Farm/Farm", "B played again");
-        CHECK(w.sync(w.b, w.slotsB, Action::Push));
+        noBackups.set_safety_copies(2);
+        // a folder a build before this one kept is left alone
+        w.diskA.put("/state", "carryover/safety/stardew/20260101-000000-conflict/saves/Farm/Farm", "old form");
         const size_t before = w.a.backups("stardew").size();
-        Plan plan; std::string error;
-        CHECK(noBackups.plan("stardew", w.slotsA, plan, error) && plan.action == Action::Conflict);
-        CHECK(noBackups.apply("stardew", w.slotsA, plan, Resolution::KeepCloud).ok);
-        kept = false;
-        for (const auto &[path, data] : w.diskA.data) { if (path.find("/state/carryover/safety/stardew/") == 0 && path.find("-conflict/") != std::string::npos && data == "A played again") { kept = true; } }
-        CHECK(kept);
-        CHECK_EQ(w.a.backups("stardew").size(), before);
+        for (int i = 0; i < 4; ++i)
+        {
+            w.clockA.time += 100; w.clockB.time += 100;
+            w.diskA.put("/a/saves", "Farm/Farm", "A again " + std::to_string(i));
+            w.diskB.put("/b/saves", "Farm/Farm", "B again " + std::to_string(i));
+            CHECK(w.sync(w.b, w.slotsB, Action::Push));
+            Plan plan; std::string error;
+            CHECK(noBackups.plan("stardew", w.slotsA, plan, error) && plan.action == Action::Conflict);
+            CHECK(noBackups.apply("stardew", w.slotsA, plan, Resolution::KeepCloud).ok);
+        }
+        std::vector<std::string> copies;
+        for (const Syncer::BackupInfo &b : noBackups.list_backups("stardew")) { if (b.on_device) { copies.push_back(b.name); CHECK(b.kind == "safety" && b.device == "Switch" && !b.pinned); } }
+        CHECK_EQ(copies.size(), size_t(2));
+        std::map<std::string, std::string> copy;
+        CHECK(!copies.empty() && read_zip(read(w.diskA, "/state", "carryover/safety/stardew/" + copies[0] + ".zip"), copy) && copy["saves/Farm/Farm"] == "A again 3" && copy.count("manifest.json") == 1);
+        CHECK_EQ(read(w.diskA, "/state", "carryover/safety/stardew/20260101-000000-conflict/saves/Farm/Farm"), std::string("old form"));
+        CHECK(w.a.backups("stardew").size() >= before);   // (B's pushes back up the cloud; the copies here add nothing to it)
+        for (const std::string &name : w.a.backups("stardew")) { CHECK(name.find("_safety") == std::string::npos); }
+        if (copies.size() == 2)
+        {
+            std::string error;
+            CHECK(!noBackups.set_pinned("stardew", copies[0], true, error));
+            // restoring a copy: this device's saves are backed up in the cloud first, also with backups off; the cloud's were seen here, so they need none
+            const size_t cloudBefore = noBackups.backups("stardew").size();
+            w.clockA.time += 100;
+            const Outcome back = noBackups.restore_backup("stardew", w.slotsA, copies[0]);
+            if (!back.ok) { std::printf("    restore copy: %s\n", back.message.c_str()); }
+            CHECK(back.ok);
+            CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Farm"), std::string("A again 3"));
+            CHECK_EQ(read(w.cloudDisk, "/cloud/games/stardew/current", "saves/Farm/Farm"), std::string("A again 3"));
+            CHECK_EQ(noBackups.backups("stardew").size(), cloudBefore + 1);
+            CHECK(noBackups.delete_backup("stardew", copies[0], error));
+            for (const Syncer::BackupInfo &b : noBackups.list_backups("stardew")) { CHECK(b.name != copies[0]); }
+            // and when the cloud holds saves this device never had, those are kept as a "conflict" backup
+            w.clockB.time += 500;
+            CHECK(w.sync(w.b, w.slotsB, Action::Pull));
+            w.diskB.put("/b/saves", "Farm/Farm", "B unseen");
+            CHECK(w.sync(w.b, w.slotsB, Action::Push));
+            w.clockA.time += 500;
+            CHECK(noBackups.restore_backup("stardew", w.slotsA, copies[1]).ok);
+            bool kept = false;
+            for (const Syncer::BackupInfo &b : noBackups.list_backups("stardew"))
+            {
+                std::map<std::string, std::string> zip;
+                if (b.kind == "conflict" && read_zip(read(w.cloudDisk, "/cloud/games/stardew/backups", b.name + ".zip"), zip) && zip["saves/Farm/Farm"] == "B unseen") { kept = true; CHECK(!b.pinned); }
+            }
+            CHECK(kept);
+        }
     }
 
     // ---- the folder that vanished must never erase the cloud ----------------------------------------------------------

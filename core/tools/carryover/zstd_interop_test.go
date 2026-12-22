@@ -184,10 +184,12 @@ func TestZstdInteropWithGSS(t *testing.T) {
 	_, ok, msg = run(a, "sync", "keep-local")
 	require.Equal(t, "1", ok, msg)
 	compressedFolder("after keeping ours")
-	pinned := readPinned(t, cloudDir)
-	require.NotEmpty(t, pinned)
+	require.Empty(t, readPinned(t, cloudDir), "Carryover pins nothing here")
+	archives, err := filepath.Glob(filepath.Join(game, "backups", "*_cloud.zip"))
+	require.NoError(t, err)
 	losing := ""
-	for _, name := range pinned {
+	for _, archive := range archives {
+		name := strings.TrimSuffix(filepath.Base(archive), ".zip")
 		z, err := zip.OpenReader(filepath.Join(game, "backups", name+".zip"))
 		require.NoError(t, err)
 		for _, f := range z.File {
@@ -203,7 +205,7 @@ func TestZstdInteropWithGSS(t *testing.T) {
 		}
 		_ = z.Close()
 	}
-	require.NotEmpty(t, losing, "the PC's losing side is not in a pinned backup as a plain file")
+	require.NotEmpty(t, losing, "the PC's losing side is not in a backup as a plain file")
 	mustSync(t, deck, deckJob, ResolveAuto, ActionPull)
 	require.Equal(t, "<info>ours</info>", gssTree(t, deckSaves)["Farm/Info"])
 	require.NoError(t, deck.RestoreBackup(ctx, deckJob, losing))

@@ -175,8 +175,9 @@ namespace gss::carryover
             /// Backups in the cloud, oldest first (names without ".zip"), and which are pinned.
             std::vector<std::string> backups(const std::string &game, std::vector<std::string> *pinned = nullptr);
 
-            /// The cloud's backups of a game, newest first, with what their names say: when, which device, and why ("cloud": taken before an upload replaced the cloud's
-            /// copy; "local": before a download replaced a device's own; "manual": asked for).
+            /// The cloud's backups of a game and this device's own safety copies, newest first, with what their names say: when, which device, and why ("cloud": taken before
+            /// an upload replaced the cloud's copy; "conflict": the same, with cloud backups off; "local": before a download replaced a device's own; "manual": asked
+            /// for; "safety": a copy kept on this device, made before a download while cloud backups are off).
             struct BackupInfo
             {
                 std::string name;
@@ -184,29 +185,37 @@ namespace gss::carryover
                 std::string device;
                 std::string kind;
                 bool pinned{false};
+                bool on_device{false};   // a safety copy: on this device only, not in the cloud
             };
             std::vector<BackupInfo> list_backups(const std::string &game);
 
-            /// Puts a backup back as the game's saves, for every device: the backup is checked whole first (nothing changes if it is damaged), the cloud's current saves
-            /// are backed up and pinned, the cloud's saves are replaced by the backup's (for the slots given, within their filters), a new manifest is written, and this
-            /// device's files are made to match, keeping a safety copy of what they were. Carryover's own restore ends in the same place.
+            /// Puts a backup (or a safety copy) back as the game's saves, for every device: it is checked whole first (nothing changes if it is damaged), this device's saves
+            /// are backed up to the cloud (also with backups off), the cloud's too if Carryover would (backups on, or it holds saves this device never had), then the
+            /// cloud's saves are replaced by the backup's (for the slots given, within their filters), a new manifest is written and this device's files are made to match.
             Outcome restore_backup(const std::string &game, const std::vector<Slot> &slots, const std::string &name);
 
             /// Carryover's "Back up now": this device's saves, in the cloud's form, as a pinned backup of kind "manual". Never touches the cloud's saves or this device's.
             Outcome back_up_now(const std::string &game, const std::vector<Slot> &slots);
             /// Pins a backup (the pruning never deletes it) or lets it go. Nothing else changes.
             bool set_pinned(const std::string &game, const std::string &name, bool pinned, std::string &error);
-            /// Deletes a backup for every device (and its pin).
+            /// Deletes a backup for every device (and its pin), or a safety copy on this device.
             bool delete_backup(const std::string &game, const std::string &name, std::string &error);
 
         private:
             std::shared_ptr<std::atomic<bool>> m_cancel;
-            Outcome push(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool pinBackup);
-            Outcome pull(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool keepSafetyCopy);
+            /// `overUnseen`: the cloud's saves being replaced were never on this device, so they are backed up even with backups off.
+            Outcome push(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool overUnseen);
+            /// `keepCopy`: first keep what is about to be replaced (a backup in the cloud, or a safety copy here with backups off).
+            Outcome pull(const std::string &game, const std::vector<Slot> &slots, const Plan &plan, bool keepCopy);
             /// This device's saves as a backup of the given kind ("local": a download is about to replace them; "manual": asked for), in the cloud's form; `name` gets its name.
             bool back_up_local(const std::string &game, const std::vector<Slot> &slots, const Manifest &local, const std::string &kind, std::string &name, std::string &error);
-            bool back_up_cloud(const std::string &game, const Manifest &remote, bool pin, std::string &error);
+            bool back_up_cloud(const std::string &game, const Manifest &remote, const std::string &kind, std::string &error);
+            bool write_saves_zip(std::unique_ptr<FileWriter> writer, const std::vector<Slot> &slots, const Manifest &saves, std::string &error);
             void prune_backups(const std::string &game);
+            void prune_conflicts(const std::string &game);
+            /// This device's safety copies of a game, oldest first (names without ".zip").
+            std::vector<std::string> safety_names(const std::string &game);
+            void prune_safety(const std::string &game);
             bool list_cloud_files(const std::string &dir, const std::string &prefix, std::vector<std::string> &out);
             std::string new_revision(const Manifest &manifest);
             bool save_state(const std::string &game, const Manifest &manifest, const std::string &signature);

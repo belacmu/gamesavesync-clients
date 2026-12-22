@@ -379,6 +379,52 @@ int main()
         check(a.app->model().keep() == 5, "the layout without backups settings keeps its versions");
     }
 
+    // ---- cloud backups off: the copy a download keeps on this device is listed under Backups, can be restored and deleted, and cannot be pinned ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        clock.time = 1795000000;
+        Device a(cloud, clock, "Handheld", "dev-a", false), b(cloud, clock, "Switch", "dev-b", false, false, RECIPE, true, false);
+        a.settle();
+        a.app->model().config.set("keep", 0);
+        b.app->model().config.set("keep", 0);
+        a.set_save("day 1");
+        clock.time += 60; a.app->sync_now(); a.settle();
+        b.app->sync_now(); b.pump([&]() { return b.save() == "day 1"; }, 6000);
+        clock.time += 100;
+        b.set_save("day 2");
+        b.app->sync_now(); b.pump([&]() { return cloud_save(cloud) == "day 2"; }, 6000); b.settle();
+        clock.time += 100;
+        a.app->sync_now(); a.pump([&]() { return a.save() == "day 2"; }, 6000); a.settle();
+        auto copies = [&]() { std::lock_guard<std::recursive_mutex> guard(a.disk.lock); int n = 0; for (const auto &entry : a.disk.data) { if (entry.first.find("/carryover/safety/") != std::string::npos && entry.first.find("_safety.zip") != std::string::npos) { ++n; } } return n; };
+        auto in_cloud = [&](const std::string &ending) { std::lock_guard<std::recursive_mutex> guard(cloud.lock); int n = 0; for (const auto &entry : cloud.data) { if (entry.first.find(ending) != std::string::npos) { ++n; } } return n; };
+        check(a.save() == "day 2" && copies() == 1 && in_cloud("/backups/") == 0, "(setup) the download kept a copy on the device and none on Drive: copies=" + std::to_string(copies()));
+        clock.time += 100;
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.press(Key::Accept);
+        a.press(Key::Down); a.press(Key::Down);
+        a.press(Key::Accept);
+        a.wait(1500);
+        a.press(Key::Accept);                       // the copy: what to do with it
+        a.pump([&]() { return false; }, 200);
+        a.press(Key::Accept);                       // "Restore it"
+        a.pump([&]() { return false; }, 200);
+        a.press(Key::Right); a.press(Key::Accept);  // "Restore" in the question
+        a.pump([&]() { return cloud_save(cloud) == "day 1" && a.save() == "day 1"; }, 8000);
+        check(cloud_save(cloud) == "day 1" && a.save() == "day 1", "the copy kept on this device is restored here and on Drive");
+        check(in_cloud("_local.zip") == 1, "what the device had is backed up first, though backups are off");
+        a.pump([&]() { return a.app->screen_depth() == 4; }, 5000);
+        a.press(Key::Accept);                       // the "Restored" message
+        a.pump([&]() { return false; }, 1500);      // the list is read again: the new backup, then the copy
+        a.press(Key::Down);
+        a.press(Key::Accept);
+        a.pump([&]() { return false; }, 200);
+        a.press(Key::Down); a.press(Key::Accept);   // the second choice is "Delete it": there is no pin for a copy on this device
+        a.pump([&]() { return false; }, 200);
+        a.press(Key::Right); a.press(Key::Accept);
+        a.pump([&]() { return copies() == 0; }, 6000);
+        check(copies() == 0 && in_cloud("_local.zip") == 1, "the copy on this device can be deleted, and nothing on Drive goes with it: copies=" + std::to_string(copies()));
+    }
+
     // ---- both devices changed the save: the player chooses before the game starts ----
     {
         MemoryFiles cloud; gss::FakeClock clock;

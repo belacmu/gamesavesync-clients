@@ -290,5 +290,29 @@ inline void walk_screens(const std::function<void(Rig &, const std::string &)> &
             rig.settle();
             onShot(rig, "signin-code");
         }
+        {   // the backups of a game in Carryover's layout: one on Drive, and a copy kept on this device, which has no pin
+            Rig rig(true);
+            rig.settle();
+            rig.press(Key::Accept);
+            rig.settle();
+            rig.presses({Key::Down, Key::Down, Key::Accept});    // "Restore an older save": opening it gives the game its folder on Drive
+            rig.settle();
+            std::string text;
+            rig.cloudDisk.read("/cloud", "library.json", text);
+            gss::Json library;
+            gss::Json::parse(text, library);
+            if (!library.get("games").items().empty())
+            {
+                const std::string id = library.get("games").items()[0].get("id").str();
+                rig.cloudDisk.put("/cloud", "games/" + id + "/backups/20261202T101500.000Z_Handheld_local.zip", "x");
+                rig.disk.put("/data", "carryover/safety/" + id + "/20261201T101500.000Z_Handheld_safety.zip", "x");
+            }
+            rig.press(Key::Back);
+            rig.press(Key::Accept);       // the cursor is still on "Restore an older save"
+            rig.settle();
+            onShot(rig, "backups-carryover");
+            rig.presses({Key::Down, Key::Accept});
+            onShot(rig, "backups-device-copy");
+        }
 }
 } // namespace gssui_test

@@ -107,7 +107,7 @@ func TestInteropWithGSS(t *testing.T) {
 	mustSync(t, deck, deckJob, ResolveAuto, ActionPull)
 	require.Equal(t, "ours day 3", read(t, deckSaves, "Farm/Farm"))
 
-	// 4. Both change. Carryover uploads first. We stop and ask (changing nothing); the player keeps ours; Carryover's copy is pinned in a backup
+	// 4. Both change. Carryover uploads first. We stop and ask (changing nothing); the player keeps ours; Carryover's copy goes to a backup
 	//    that Carryover's own format (a zip with manifest.json and <slot>/<path>) can read.
 	oursWrite("Farm/Farm", "ours day 4")
 	put(deckSaves, "Farm/Farm", "deck day 4")
@@ -118,11 +118,12 @@ func TestInteropWithGSS(t *testing.T) {
 	require.Equal(t, 2, manifestFileCount())
 	s = ours("sync", "keep-local")
 	require.Equal(t, "1", s.ok)
-	pinned := readPinned(t, cloudDir)
-	require.NotEmpty(t, pinned, "the losing side was not pinned")
+	require.Empty(t, readPinned(t, cloudDir), "Carryover pins nothing here")
 	found := false
-	for _, name := range pinned {
-		files := readZip(t, filepath.Join(cloudDir, "games", "game1", "backups", name+".zip"))
+	archives, err := filepath.Glob(filepath.Join(cloudDir, "games", "game1", "backups", "*_cloud.zip"))
+	require.NoError(t, err)
+	for _, archive := range archives {
+		files := readZip(t, archive)
 		if files["saves/Farm/Farm"] == "deck day 4" {
 			found = true
 			require.Contains(t, files, "manifest.json")
@@ -131,7 +132,7 @@ func TestInteropWithGSS(t *testing.T) {
 			require.Contains(t, m.Files, "saves/Farm/Farm")
 		}
 	}
-	require.True(t, found, "Carryover's losing copy is not in a pinned backup")
+	require.True(t, found, "Carryover's losing copy is not in a backup")
 	mustSync(t, deck, deckJob, ResolveAuto, ActionPull)
 	require.Equal(t, "ours day 4", read(t, deckSaves, "Farm/Farm"))
 

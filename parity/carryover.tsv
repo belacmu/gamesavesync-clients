@@ -335,7 +335,7 @@ later	text	Move this emulator to the trash on all devices? You can restore it fr
 later	text	Also remove it from games and delete its cloud saves	ui/pages/emulators/view.go	emulators: put off by the owner
 later	text	Delete this emulator permanently on all devices, remove it from every game and delete the cloud saves and backups made with it? It can't be restored.	ui/pages/emulators/view.go	emulators: put off by the owner
 later	text	The cloud saves stay until you delete them. Once it is gone for good, they are listed under Trash → Leftover cloud saves.	ui/pages/emulators/view.go	emulators: put off by the owner
-missing	text	{{.Device}}'s saves (copy kept on this device)	ui/pages/game/backups.go	copies kept on this device (cloud backups off) are made but not listed or restorable here
+done	text	{{.Device}}'s saves (copy kept on this device)	ui/pages/game/backups.go
 done	text	{{.Device}}'s local saves	ui/pages/game/backups.go
 done	text	{{.Device}}'s saves (manual backup)	ui/pages/game/backups.go
 done	text	cloud saves (replaced by {{.Device}})	ui/pages/game/backups.go

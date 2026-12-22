@@ -502,9 +502,11 @@ namespace gssui
                     cy += savesH + gap;
 
                     // ---- the Backups card ----
-                    const std::string backupsText = carryover_enabled(ctx.model)
-                        ? "Before a save is replaced a copy is kept on Drive. Restore an older one if a sync ever replaced a save you wanted."
-                        : "Older saves are kept on Drive. Restore one if a sync ever replaced a save you wanted.";
+                    const int kept_backups = ctx.model.keep();
+                    const std::string backupsText = !carryover_enabled(ctx.model) ? "Older saves are kept on Drive. Restore one if a sync ever replaced a save you wanted."
+                        : kept_backups <= 0 ? "Cloud backups are off. A copy of this device's saves is kept here before a download replaces them."
+                        : kept_backups == 1 ? "Cloud backups are on: the last backup is kept."
+                        : "Cloud backups are on: the last " + std::to_string(kept_backups) + " backups are kept.";
                     const int backLines = static_cast<int>(c.wrap(backupsText, f.m.body(), cardInnerW).size());
                     const int backupsH = innerPad + c.line_height(h2) + f.m.u(6) + backLines * c.line_height(f.m.body()) + f.m.u(8) + btnH + innerPad;
                     const Rect backupsR{pad, cy, content.w - 2 * pad, backupsH};

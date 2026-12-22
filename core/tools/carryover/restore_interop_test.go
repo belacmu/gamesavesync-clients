@@ -93,7 +93,7 @@ func TestRestoreInteropWithGSS(t *testing.T) {
 	for _, b := range backups {
 		if b.Kind == "cloud" && b.DeviceName == "Switch" {
 			oursName = b.Name
-			require.True(t, b.Pinned, "our backup before a restore is not pinned")
+			require.False(t, b.Pinned, "Carryover pins no backup taken before a restore")
 			break
 		}
 	}

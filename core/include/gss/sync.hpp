@@ -109,6 +109,7 @@ namespace gss
         std::string kept_reason;  // non-empty if protected
         bool pinned{};            // Carryover's layout: pinned, so the pruning never deletes it
         std::string summary;      // how far the game had got in this version ("Espresso, Winter, day 6, 32 h"), if the recipe can tell
+        bool on_device{};         // Carryover's layout: a copy kept on this device while cloud backups are off; it cannot be pinned
     };
 
     /// A cheap look (no file contents are read) at whether anything needs a real sync.

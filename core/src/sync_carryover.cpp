@@ -210,7 +210,9 @@ namespace gss
             info.device = it->device;
             std::replace(info.device.begin(), info.device.end(), '_', ' ');   // the name's underscores stand for spaces
             info.time   = it->time;
-            if (it->kind == "cloud") { info.summary = "What Drive had, before an upload replaced it"; }
+            info.on_device = it->on_device;
+            if (it->on_device) { info.summary = info.device + "'s saves (copy kept on this device)"; }
+            else if (it->kind == "cloud" || it->kind == "conflict") { info.summary = "What Drive had, before an upload replaced it"; }
             else if (it->kind == "local") { info.summary = "What this device had, before a download or a restore replaced it"; }
             else if (it->kind == "manual") { info.summary = "A backup made on request"; }
             else { info.summary = "A backup"; }
