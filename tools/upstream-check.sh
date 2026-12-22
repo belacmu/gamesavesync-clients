@@ -54,7 +54,7 @@ cp core/tools/carryover/rclone_interop_test.go "$WORK/src/internal/cloudsync/clo
 cp core/tools/carryover/cli_interop_test.go "$WORK/src/"   # Carryover's command line is in the main package
 export GSS_INTEROP_BIN="$ROOT/core/build/interop_driver" GSS_RECIPE="$ROOT/recipes/draft/stardew-valley.v1.json" GSS_DIFF_SEEDS="${DIFF_SEEDS:-200}" GSS_CLI_SEEDS="${CLI_SEEDS:-60}"
 status=0
-( cd "$WORK/src" && go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS|TestMultiSlotInteropWithGSS' && go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' && go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS && go test -count=1 . -run TestCLIInteropWithGSS ) || status=1
+( cd "$WORK/src" && go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestDifferentialDeleteCloudWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS|TestMultiSlotInteropWithGSS' && go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' && go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS && go test -count=1 . -run TestCLIInteropWithGSS ) || status=1
 # Fresh fixture cases from that version's engine, read by our core (fixtures/README.md)
 if [ $status = 0 ]; then
   cp fixtures/generate_fixtures_test.go "$WORK/src/internal/cloudsync/syncer/"

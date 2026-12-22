@@ -185,6 +185,7 @@ func TestDifferentialWithGSS(t *testing.T) {
 		seeds, _ = strconv.Atoi(v)
 	}
 	const steps = 16
+	deleteChoices := 0
 	disagreements := 0
 	for seed := 0; seed < seeds; seed++ {
 		rng := rand.New(rand.NewSource(int64(seed) * 7919))
@@ -227,10 +228,24 @@ func TestDifferentialWithGSS(t *testing.T) {
 				case 1:
 					res = ResolveCloud
 				}
-				label := map[Resolution]string{ResolveAuto: "auto", ResolveLocal: "keep-local", ResolveCloud: "keep-cloud"}[res]
-				// "keep this device's saves" with nothing on the device is a separate choice in the port ("Delete the cloud saves"), so that nothing else can empty the cloud
-				deletes := res == ResolveLocal && len(filesOf(t, map[int]string{0: theirs.xSaves, 1: theirs.ySaves}[who])) == 0
+				// "keep this device's saves" with nothing on the device: the port offers it only for a conflict, as its own choice ("Delete the cloud saves"), so that nothing
+				// else can empty the cloud. Elsewhere it refuses on purpose, so that step is an ordinary sync instead.
+				deletes := false
+				if res == ResolveLocal && len(filesOf(t, map[int]string{0: theirs.xSaves, 1: theirs.ySaves}[who])) == 0 {
+					engine, job := theirs.x, theirs.xJob
+					if who == 1 {
+						engine, job = theirs.y, theirs.yJob
+					}
+					plan, err := engine.Plan(context.Background(), job)
+					if err == nil && plan.Action == ActionConflict {
+						deletes = true
+						deleteChoices++
+					} else {
+						res = ResolveAuto
+					}
+				}
 				ours.deletes = deletes
+				label := map[Resolution]string{ResolveAuto: "auto", ResolveLocal: "keep-local", ResolveCloud: "keep-cloud"}[res]
 				if deletes {
 					label = "delete-cloud"
 				}
@@ -256,5 +271,59 @@ func TestDifferentialWithGSS(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d seeds of %d steps; %d disagreements", seeds, steps, disagreements)
+	t.Logf("%d seeds of %d steps; %d disagreements; \"delete the cloud saves\" chosen %d times", seeds, steps, disagreements, deleteChoices)
+}
+
+// The random stories above almost never make the one case where the port asks differently: the saves are gone from a device while the cloud has changed. Here it is made on
+// purpose: Carryover's "keep this device" and the port's "Delete the cloud saves" must leave the two universes the same, and the other device must then agree too.
+func TestDifferentialDeleteCloudWithGSS(t *testing.T) {
+	bin := os.Getenv("GSS_INTEROP_BIN")
+	if bin == "" {
+		t.Skip("set GSS_INTEROP_BIN to the interop_driver binary")
+	}
+	theirs := newDiffUniverse(t, bin, false)
+	ours := newDiffUniverse(t, bin, true)
+	both := []*diffUniverse{theirs, ours}
+	agree := func(what string, y bool, res Resolution) string {
+		t.Helper()
+		var a, b string
+		if y {
+			a, b = theirs.syncY(res), ours.syncY(res)
+		} else {
+			a, b = theirs.syncX(res), ours.syncX(res)
+		}
+		if a != b {
+			t.Fatalf("%s: Carryover decided %q, the port decided %q", what, a, b)
+		}
+		if sa, sb := theirs.snapshot(), ours.snapshot(); sa != sb {
+			t.Fatalf("%s: the two universes differ\n  Carryover: %s\n  the port:  %s", what, sa, sb)
+		}
+		return a
+	}
+	for _, u := range both {
+		u.put(u.xSaves, "a.sav", "day one", 1)
+		u.put(u.xSaves, "deep/er/e.sav", "day one too", 1)
+	}
+	agree("X uploads", false, ResolveAuto)
+	agree("Y downloads", true, ResolveAuto)
+	for _, u := range both {
+		u.put(u.xSaves, "a.sav", "day two, a longer one", 2)
+	}
+	agree("X uploads again", false, ResolveAuto)
+	for _, u := range both {
+		u.remove(u.ySaves, "a.sav")
+		u.remove(u.ySaves, "deep/er/e.sav")
+	}
+	if got := agree("Y, emptied, looks", true, ResolveAuto); got != string(ActionConflict) {
+		t.Fatalf("expected a conflict, got %q", got)
+	}
+	ours.deletes = true
+	agree("Y deletes the cloud saves", true, ResolveLocal)
+	if left := filesOf(t, ours.ySaves); len(left) != 0 {
+		t.Fatalf("the emptied device got files back: %v", left)
+	}
+	agree("X follows", false, ResolveAuto)
+	if left := filesOf(t, ours.xSaves); len(left) != 0 {
+		t.Fatalf("X still has files: %v", left)
+	}
 }
