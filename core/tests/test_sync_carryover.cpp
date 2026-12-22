@@ -121,6 +121,24 @@ void test_sync_carryover()
     CHECK(out.ok && out.changed_local);
     CHECK_EQ(unpack(read(swDisk, "/save", "Farm_1/Farm_1")), std::string("<SaveGame>pc day 10</SaveGame>"));
 
+    // the Switch's saves are gone while the cloud has them: a conflict. "Keep this device" never empties the cloud; only the player's "Delete the cloud saves" does
+    swDisk.data.erase("/save/Farm_1/Farm_1");
+    swDisk.data.erase("/save/Farm_1/SaveGameInfo");
+    CHECK(plan_of(sw, swTarget, plan) && plan.action == Action::Conflict && plan.local.files.empty() && plan.latest.count == 2);
+    out = sw.execute(swTarget, plan, Resolution::LocalActive);
+    CHECK(!out.ok && !out.changed_cloud);
+    out = sw.execute(swTarget, plan, Resolution::DeleteCloud);
+    CHECK(out.ok && out.changed_cloud && !out.changed_local);
+    CHECK(cloudDisk.data.count("/cloud/games/" + binding.key + "/current/saves/Farm_1/Farm_1") == 0);
+    CHECK(plan_of(sw, swTarget, plan) && plan.action != Action::Conflict && plan.action != Action::Upload && plan.action != Action::Download);
+    // the cloud's saves were kept as a backup, and the other device deletes its own at its next sync (keeping a copy, as for any download)
+    bool backedUp = false;
+    for (const auto &[path, data] : cloudDisk.data) { (void)data; backedUp = backedUp || (path.find("/cloud/games/" + binding.key + "/backups/") == 0); }
+    CHECK(backedUp);
+    CHECK(plan_of(pc, pcTarget, plan) && plan.action == Action::Download);
+    CHECK(pc.execute(pcTarget, plan).ok);
+    CHECK(pcDisk.data.count("/pc/Farm_1/Farm_1") == 0);
+
     // a plan that was not made for a Carryover game is refused, not guessed at
     Plan foreign;
     CHECK(!sw.execute(swTarget, foreign).ok);

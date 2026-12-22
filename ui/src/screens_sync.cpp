@@ -580,7 +580,7 @@ namespace gssui
                     }
                     else if (m_state == State::Conflict)
                     {
-                        if (index == 1) { execute(ctx, gss::Resolution::LocalActive); }
+                        if (index == 1) { execute(ctx, deletes_cloud() ? gss::Resolution::DeleteCloud : gss::Resolution::LocalActive); }
                         else if (index == 2) { execute(ctx, gss::Resolution::CloudActive); }
                         else { ctx.nav.pop(); }   // "Decide later": the first answer, the one that changes nothing
                     }
@@ -596,6 +596,9 @@ namespace gssui
                     }
                 }
 
+                // Carryover's DeletesCloud: keeping this device's saves would delete the cloud's, because there are none here (only in the shared layout, where it can be done).
+                bool deletes_cloud() const { return m_check.plan.carryover && m_check.local_files == 0 && m_check.latest.count > 0; }
+
                 void draw_conflict(Frame &f, Rect content, Ctx &ctx, const GameEntry &game)
                 {
                     Canvas &c = f.canvas;
@@ -604,8 +607,13 @@ namespace gssui
                     const int cardW = (content.w - pad * 2 - gap) / 2;
                     // Carryover's prompt: what happened, that nothing is lost, then the two saves and the three answers (the first changes nothing).
                     c.text(pad, content.y + f.m.u(10), c.fit("Save conflict: " + game.recipe.name, f.m.large(), content.w - 2 * pad), f.m.large(), f.theme.warn);
-                    const std::string why = "Saves changed both on this device and on Drive since the last sync. Choose which to keep. The other version is stored as a backup, so nothing is lost.";
-                    const int whyH = c.text_wrapped({pad, content.y + f.m.u(10) + c.line_height(f.m.large()) + f.m.u(4), content.w - 2 * pad, 3 * c.line_height(f.m.small())}, why, f.m.small(), f.theme.text_dim, size == Size::Small ? 2 : 3);
+                    const bool erases = deletes_cloud();
+                    // Carryover's words for this case (its "cloud" is Drive here).
+                    const std::string why = erases
+                        ? "There are no saves on this device any more, but Drive still has them. If the save folder is missing or its path changed, keep Drive's saves to restore them. If you delete the cloud saves, your other devices also delete theirs the next time they sync. A backup of the cloud saves is kept."
+                        : "Saves changed both on this device and on Drive since the last sync. Choose which to keep. The other version is stored as a backup, so nothing is lost.";
+                    const int whyLines = erases ? 5 : (size == Size::Small ? 2 : 3);
+                    const int whyH = c.text_wrapped({pad, content.y + f.m.u(10) + c.line_height(f.m.large()) + f.m.u(4), content.w - 2 * pad, whyLines * c.line_height(f.m.small())}, why, f.m.small(), f.theme.text_dim, whyLines);
                     const int top = content.y + f.m.u(10) + c.line_height(f.m.large()) + f.m.u(4) + whyH + f.m.u(10);
                     const bool hasSummary = !m_check.plan.local_summary.empty() || !m_check.latest.summary_text.empty();
                     const bool localAhead = gss::clearly_ahead(m_check.plan.local_summary.progress, m_check.latest.summary_progress);
@@ -665,7 +673,7 @@ namespace gssui
                     const int gb = f.m.u(10), bw = (content.w - 2 * pad - 2 * gb) / 3;
                     Rect later{pad, by, bw, bh}, a{pad + bw + gb, by, bw, bh}, b{pad + 2 * (bw + gb), by, bw, bh};
                     draw_button(f, later, "Decide later", m_focus == 0, Tone::Neutral);
-                    draw_button(f, a, "Keep this device", m_focus == 1, Tone::Accent);
+                    draw_button(f, a, erases ? "Delete the cloud saves" : "Keep this device", m_focus == 1, erases ? Tone::Bad : Tone::Accent);
                     draw_button(f, b, "Keep Drive's", m_focus == 2, Tone::Accent);
                     f.hit(later, 0); f.hit(a, 1); f.hit(b, 2);
                 }

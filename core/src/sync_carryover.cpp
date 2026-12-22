@@ -186,6 +186,7 @@ namespace gss
         carryover::Resolution how = carryover::Resolution::Auto;
         if (resolution == Resolution::LocalActive) { how = carryover::Resolution::KeepLocal; }
         else if (resolution == Resolution::CloudActive) { how = carryover::Resolution::KeepCloud; }
+        else if (resolution == Resolution::DeleteCloud) { how = carryover::Resolution::DeleteCloud; }
         const carryover::Outcome outcome = carryover_syncer().apply(target.carryover->key, slots_of(target), *plan.carryover, how);
         return Outcome{outcome.ok, outcome.changed_local, outcome.changed_cloud, outcome.message, {}, outcome.timing};
     }

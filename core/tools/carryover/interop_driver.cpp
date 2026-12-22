@@ -263,6 +263,7 @@ int main(int argc, char **argv)
         carryover::Resolution resolution = carryover::Resolution::Auto;
         if (resolutionArg == "keep-local") { resolution = carryover::Resolution::KeepLocal; }
         if (resolutionArg == "keep-cloud") { resolution = carryover::Resolution::KeepCloud; }
+        if (resolutionArg == "delete-cloud") { resolution = carryover::Resolution::DeleteCloud; }
         const carryover::Outcome outcome = syncer.apply(game, slots, plan, resolution);
         ok = outcome.ok;
         message = outcome.message;

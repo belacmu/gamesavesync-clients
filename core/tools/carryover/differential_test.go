@@ -47,6 +47,7 @@ type diffUniverse struct {
 	bin        string
 	state      string
 	clockTicks int64
+	deletes    bool // this step's "keep this device" answers a device with no saves
 }
 
 func newDiffUniverse(t *testing.T, bin string, oursY bool) *diffUniverse {
@@ -97,6 +98,10 @@ func (u *diffUniverse) syncY(res Resolution) string {
 	args := []string{u.cloudDir, u.state, "y-device", "Y", "game1", "saves=" + u.ySaves, "sync"}
 	switch res {
 	case ResolveLocal:
+		if u.deletes {
+			args = append(args, "delete-cloud")
+			break
+		}
 		args = append(args, "keep-local")
 	case ResolveCloud:
 		args = append(args, "keep-cloud")
@@ -222,11 +227,13 @@ func TestDifferentialWithGSS(t *testing.T) {
 				case 1:
 					res = ResolveCloud
 				}
-				// "keep this device's saves" with nothing on the device is where the port deliberately refuses (an empty folder must not erase the cloud): left out of the story
-				if res == ResolveLocal && len(filesOf(t, map[int]string{0: theirs.xSaves, 1: theirs.ySaves}[who])) == 0 {
-					res = ResolveAuto
-				}
 				label := map[Resolution]string{ResolveAuto: "auto", ResolveLocal: "keep-local", ResolveCloud: "keep-cloud"}[res]
+				// "keep this device's saves" with nothing on the device is a separate choice in the port ("Delete the cloud saves"), so that nothing else can empty the cloud
+				deletes := res == ResolveLocal && len(filesOf(t, map[int]string{0: theirs.xSaves, 1: theirs.ySaves}[who])) == 0
+				ours.deletes = deletes
+				if deletes {
+					label = "delete-cloud"
+				}
 				what = fmt.Sprintf("%s syncs (%s)", []string{"X", "Y"}[who], label)
 				var a, b string
 				if who == 0 {

@@ -129,7 +129,9 @@ namespace gss::carryover
         bool needs_sync() const { return first || local_changed || cloud_changed; }
     };
 
-    enum class Resolution { Auto, KeepLocal, KeepCloud };
+    // DeleteCloud is "keep this device's saves" when the device has none left, chosen by the player in a conflict: the cloud's saves are backed up and deleted, and the
+    // other devices delete theirs at their next sync (Carryover's "Delete the cloud saves"). KeepLocal never does this, so nothing else can empty the cloud by accident.
+    enum class Resolution { Auto, KeepLocal, KeepCloud, DeleteCloud };
 
     struct Outcome
     {

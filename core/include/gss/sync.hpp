@@ -85,7 +85,7 @@ namespace gss
     };
 
     /// Which save becomes the active one when both sides changed. The other is always kept in the cloud.
-    enum class Resolution { LocalActive, CloudActive, Skip };
+    enum class Resolution { LocalActive, CloudActive, Skip, DeleteCloud };   // DeleteCloud: see carryover::Resolution (the shared layout only)
 
     struct Outcome
     {

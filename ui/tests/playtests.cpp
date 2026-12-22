@@ -254,6 +254,35 @@ int main()
         a.running = false; a.pump([&]() { return !a.marker(); });
     }
 
+    // ---- this device's saves are gone while Drive has them: "Delete the cloud saves", never "Keep this device" ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; }); a.running = false; a.pump([&]() { return !a.marker(); });
+        check(cloud_save(cloud) == "start of Handheld", "(setup) Drive has the save");
+        a.disk.data.erase("/saves/users.dat"); a.disk.data.erase("/saves/user1.dat");
+        const int before = a.starts;
+        a.play_from_home();
+        a.pump([&]() { return a.starts > before; }, 2500);
+        a.wait(1500);
+        check(a.starts == before && cloud_save(cloud) == "start of Handheld", "the conflict stops the game and changes nothing by itself");
+        if (const char *shots = std::getenv("PLAY_SHOTS"))
+        {
+            for (const auto &[w, h] : {std::pair<int, int>{480, 320}, {1280, 720}})
+            {
+                Canvas canvas(w, h);
+                a.app->update(0.016f); a.app->draw(canvas);
+                write_bmp(canvas, std::string(shots) + "/delete-cloud-" + std::to_string(w) + ".bmp");
+            }
+        }
+        a.press(Key::Right); a.press(Key::Accept);                 // one to the right of "Decide later" is "Delete the cloud saves"
+        a.pump([&]() { return a.starts > before; }, 10000);
+        check(cloud_save(cloud).empty(), "Drive's saves are deleted: " + cloud_save(cloud));
+        check(a.starts == before + 1, "and the game starts");
+        a.running = false; a.pump([&]() { return !a.marker(); });
+    }
+
     // ---- both devices changed the save: the player chooses before the game starts ----
     {
         MemoryFiles cloud; gss::FakeClock clock;

@@ -210,6 +210,7 @@ namespace gss
             case Action::Conflict:
             {
                 if (resolution == Resolution::Skip) { return Outcome{true, false, false, "Skipped. Nothing was changed.", {}}; }
+                if (resolution == Resolution::DeleteCloud) { return failure("deleting the cloud's saves is only for games in Carryover's shared library; nothing was changed"); }
                 const double now = m_adapters.clock->now();
                 if (resolution == Resolution::LocalActive)
                 {

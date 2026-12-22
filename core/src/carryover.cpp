@@ -908,6 +908,12 @@ namespace gss::carryover
             if (plan.local.files.empty()) { return fail("This device has no saves to keep, so nothing was uploaded."); }
             action = Action::Push;
         }
+        else if (resolution == Resolution::DeleteCloud && plan.action == Action::Conflict)
+        {
+            // Only for the conflict it answers: a device that has saves is never emptied from the cloud's side by this.
+            if (!plan.local.files.empty()) { return fail("This device has saves again, so nothing was deleted. Sync again."); }
+            action = Action::Push;
+        }
         else if (resolution == Resolution::KeepCloud)
         {
             if (!plan.has_remote) { return fail("There are no saves in the cloud to use."); }
@@ -925,7 +931,7 @@ namespace gss::carryover
                 }
                 return Outcome{true, false, false, "Already in sync."};
             }
-            case Action::Push: return push(game, slots, plan, resolution == Resolution::KeepLocal && plan.action != Action::Push);   // forced over a conflict or a newer cloud: the cloud holds saves this device never had (Carryover's `overUnseen`)
+            case Action::Push: return push(game, slots, plan, (resolution == Resolution::KeepLocal || resolution == Resolution::DeleteCloud) && plan.action != Action::Push);   // forced over a conflict or a newer cloud: the cloud holds saves this device never had (Carryover's `overUnseen`)
             case Action::Pull: return pull(game, slots, plan, wasConflict && resolution == Resolution::KeepCloud);
         }
         return fail("unknown action");
