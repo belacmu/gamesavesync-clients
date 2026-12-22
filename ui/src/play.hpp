@@ -33,6 +33,17 @@ namespace gssui
     /// How long after the start, or the last heartbeat, a session still counts as being run by whoever started it.
     constexpr double PLAY_GRACE_SECONDS = 90;
 
+    // A cancelled sync stays cancelled. Carryover only syncs when the player asks or plays; here the background sync would do it at its next look, so a cancel
+    // leaves a note ("held-<id>.txt") that keeps it away from the game until the player syncs or plays it, or its saves change.
+    struct SyncHold
+    {
+        std::string signature;   // the saves as they were when they were held; empty: cancelled just now, not looked at yet
+        bool upload{true};       // what waits: an upload, or a download
+    };
+    bool sync_hold_read(Model &model, const std::string &gameId, SyncHold &out);
+    void sync_hold_write(Model &model, const std::string &gameId, const SyncHold &hold);
+    void sync_hold_release(Model &model, const std::string &gameId);
+
     bool play_marker_read(Model &model, const std::string &gameId, PlayMarker &out);
     void play_marker_write(Model &model, const PlayMarker &marker);
     void play_marker_clear(Model &model, const std::string &gameId);

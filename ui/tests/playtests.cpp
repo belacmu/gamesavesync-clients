@@ -302,8 +302,24 @@ int main()
         check(!a.marker() && !lock_exists(cloud), "a cancelled upload ends the session and releases the game");
         check(cloud_save(cloud) == "start of Handheld" && a.save() == "progress from the game", "and nothing was uploaded: " + cloud_save(cloud));
 
+        // it stays cancelled: the background sync, however often it looks, does not send it after all
+        const auto background = [&]() { for (int i = 0; i < 12; ++i) { clock.time += 600; a.wait(200); } };
         a.wait(500);
         while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.app->sync_now();
+        background();
+        check(cloud_save(cloud) == "start of Handheld", "the background sync leaves a cancelled upload alone: " + cloud_save(cloud));
+        a.kill(); a.start();                          // ... and after the program was closed and opened again
+        background();
+        check(cloud_save(cloud) == "start of Handheld", "also after a restart: " + cloud_save(cloud));
+        a.set_save("played again, elsewhere");        // the saves change: a new matter
+        a.pump([&]() { clock.time += 30; return cloud_save(cloud) == "played again, elsewhere"; }, 10000);
+        check(cloud_save(cloud) == "played again, elsewhere", "a later change is synced by itself as before: " + cloud_save(cloud));
+        a.set_save("progress from the game");
+        a.pump([&]() { clock.time += 30; return cloud_save(cloud) == "progress from the game"; }, 10000);
+        a.set_save("start of Handheld"); a.pump([&]() { clock.time += 30; return cloud_save(cloud) == "start of Handheld"; }, 10000);
+        a.wait(500);
+        a.set_save("progress from the game");
         a.service.held = true;
         a.press(Key::Alt2);                           // "Sync all"
         for (int i = 0; i < 20; ++i) { a.app->update(0.016f); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }

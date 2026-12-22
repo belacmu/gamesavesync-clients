@@ -225,6 +225,7 @@ namespace gssui
                         {
                             if (!m_cancel) { m_cancel = std::make_shared<std::atomic<bool>>(false); }
                             m_cancel->store(true);
+                            ctx.auto_sync.hold(m_id);   // and the background sync leaves it alone too
                             ctx.model.add_log("Cancel pressed: " + m_id);
                             ctx.model.dirty = true;
                         }
@@ -285,6 +286,7 @@ namespace gssui
                             m_ok      = m_exec->outcome.ok;
                             m_message = m_exec->outcome.message + (m_exec->outcome.ok || m_exec->cloudError.empty() ? "" : " (" + m_exec->cloudError + ")");
                             const bool stopped = m_exec->outcome.cancelled;
+                            if (m_ok) { sync_hold_release(ctx.model, m_id); }   // it got through (also past a late "Cancel")
                             ctx.model.add_log((m_ok ? "Sync ok: " : stopped ? "Sync cancelled: " : "Sync failed: ") + m_id + ": " + m_message + (m_exec->outcome.timing.empty() ? std::string() : " (" + m_exec->outcome.timing + ")"));
                             m_state = State::Result;
                             m_focus = 0;
@@ -495,6 +497,7 @@ namespace gssui
                     if (!m_cleanup)
                     {
                         m_ok = end.ok && !end.offline && !end.conflict && !end.cancelled;
+                        if (end.uploaded) { sync_hold_release(ctx.model, m_id); }
                         m_message = end.message;
                         const GameEntry *game = ctx.model.find(m_id);
                         if (end.uploaded) { ctx.model.add_activity((game ? game->recipe.name : m_id) + " saved to Drive"); ctx.model.revision++; }
@@ -586,6 +589,7 @@ namespace gssui
                     m_exec       = std::make_shared<ExecuteShared>();
                     m_cancel     = std::make_shared<std::atomic<bool>>(false);
                     m_state      = State::Working;
+                    sync_hold_release(ctx.model, m_id);
                     ctx.model.add_log("Sync started: " + m_id);
                     m_retryExecute = !start_execute(ctx, m_job, m_check.plan, resolution, m_exec, m_cancel);
                 }

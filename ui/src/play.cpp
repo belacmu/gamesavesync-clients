@@ -74,6 +74,27 @@ namespace gssui
         return last <= now && now - last < PLAY_GRACE_SECONDS;
     }
 
+    bool sync_hold_read(Model &model, const std::string &gameId, SyncHold &out)
+    {
+        std::string text;
+        if (!model.plat.files || !model.plat.files->read(model.plat.data_dir, "held-" + gameId + ".txt", text)) { return false; }
+        const size_t line = text.find('\n');
+        out.upload    = text.compare(0, line, "download") != 0;
+        out.signature = line == std::string::npos ? std::string() : text.substr(line + 1);
+        return true;
+    }
+
+    void sync_hold_write(Model &model, const std::string &gameId, const SyncHold &hold)
+    {
+        if (model.plat.files) { model.plat.files->write(model.plat.data_dir, "held-" + gameId + ".txt", std::string(hold.upload ? "upload" : "download") + "\n" + hold.signature); }
+    }
+
+    void sync_hold_release(Model &model, const std::string &gameId)
+    {
+        SyncHold hold;
+        if (sync_hold_read(model, gameId, hold)) { model.plat.files->remove(model.plat.data_dir, "held-" + gameId + ".txt"); }
+    }
+
     bool play_active(Model &model, const std::string &gameId, double now, bool gameRunning)
     {
         PlayMarker marker;
@@ -160,6 +181,7 @@ namespace gssui
 
     bool play_begin(Model &model, const GameJob &job, bool detached, std::string &error)
     {
+        sync_hold_release(model, job.recipe.id);   // playing it is asking for it to be synced
         const double now = model.plat.clock ? model.plat.clock->now() : 0;
         PlayMarker marker;
         marker.game     = job.recipe.id;
@@ -198,6 +220,7 @@ namespace gssui
 
     bool play_watch_begin(Model &model, const std::string &gameId)
     {
+        sync_hold_release(model, gameId);   // playing it is asking for it to be synced
         PlayMarker existing;
         if (play_marker_read(model, gameId, existing)) { return false; }
         PlayMarker marker;

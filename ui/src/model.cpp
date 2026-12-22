@@ -445,6 +445,7 @@ namespace gssui
         save_config();
         if (GameEntry *game = find(id)) { game->added = false; game->root.clear(); }
         status.erase(id);
+        if (plat.files) { plat.files->remove(plat.data_dir, "held-" + id + ".txt"); }   // added again later, it starts clean
         dirty = true;
     }
 

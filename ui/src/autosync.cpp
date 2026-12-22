@@ -32,8 +32,21 @@ namespace gssui
         m_model.dirty = true;
     }
 
+    void AutoSync::hold(const std::string &id)
+    {
+        sync_hold_write(m_model, id, SyncHold{});
+        Entry &e = m_entries[id];
+        e.want = true; e.full = true; e.retry_at = 0;   // one look, soon, to note what is being held
+    }
+
+    void AutoSync::release_holds()
+    {
+        for (const GameEntry &g : m_model.games) { sync_hold_release(m_model, g.recipe.id); }
+    }
+
     void AutoSync::sync_all()
     {
+        release_holds();
         sync_now();
         m_batch.clear();
         for (const GameEntry &g : m_model.games) { if (g.added && g.supported) { m_batch.insert(g.recipe.id); } }
@@ -51,7 +64,7 @@ namespace gssui
     {
         if (m_batch.empty()) { return; }
         const int done = m_batchTotal - static_cast<int>(m_batch.size());
-        for (const std::string &id : m_batch) { Entry &e = m_entries[id]; e.want = false; e.full = false; }
+        for (const std::string &id : m_batch) { hold(id); }
         if (m_cancel) { m_cancel->store(true); }
         m_batch.clear();
         m_model.add_log("Sync cancelled after " + std::to_string(done) + (done == 1 ? " game" : " games"));
@@ -253,6 +266,7 @@ namespace gssui
 
     void AutoSync::sync_game_now(const std::string &id)
     {
+        sync_hold_release(m_model, id);
         Entry &e = m_entries[id];
         e.want = true; e.full = true; e.retry_at = 0; e.errors = 0; e.conflict_told = false;
         m_model.dirty = true;
@@ -816,6 +830,27 @@ namespace gssui
                 item.kind = StatusKind::Waiting; item.waiting = true; item.detail = "Waiting for the game to close.";
                 finish(); return;
             }
+            // Cancelled by the player: left alone, with no need to connect, for as long as the saves are as they were.
+            const char *HELD_TEXT = "Cancelled. It syncs when you sync it or play it, or when its saves change.";
+            SyncHold held;
+            const bool cancelledBefore = sync_hold_read(*model, job.recipe.id, held);
+            if (cancelledBefore && !held.signature.empty())
+            {
+                GameJob offlineJob = job;
+                std::string why, signature;
+                bool changed = false;
+                const gss::Location *where = job.recipe.find_location(job.locationId);
+                if (where && carryover_prepare(*model, offlineJob, nullptr, why))
+                {
+                    gss::Sync local(gss::Adapters{model->plat.files, nullptr, nullptr, model->plat.clock, model->plat.codec}, offlineJob.dataDir, offlineJob.settings);
+                    if (local.local_changed({&offlineJob.recipe, where, offlineJob.root, offlineJob.binding.get()}, changed, signature, why) && signature == held.signature)
+                    {
+                        item.kind = held.upload ? StatusKind::Upload : StatusKind::Download; item.detail = HELD_TEXT;
+                        finish(); return;
+                    }
+                }
+                sync_hold_release(*model, job.recipe.id);   // the saves changed: a new matter
+            }
             std::string problem;
             if (!model->plat.cloud->ready(problem)) { item.kind = StatusKind::Error; item.detail = problem; item.error = true; item.log = name + ": " + problem; finish(); return; }
             if (!model->plat.cloud->signed_in()) { item.kind = StatusKind::NeedsSignIn; item.detail = "Sign in to " + model->plat.cloud->name() + " to sync this game."; item.needs_sign_in = true; finish(); return; }
@@ -852,6 +887,22 @@ namespace gssui
                 finish();
             };
             if (!bound) { fail(prepareError); return; }
+
+            if (cancelledBefore && held.signature.empty())
+            {
+                // Cancelled just now: note what waits, and the saves as they are.
+                gss::Probe probe;
+                bool changed = false;
+                std::string signature;
+                if (!sync.probe(target, probe, error) || !sync.local_changed(target, changed, signature, error)) { fail(error); return; }
+                if (probe.local_changed != probe.cloud_changed)
+                {
+                    sync_hold_write(*model, job.recipe.id, SyncHold{signature, probe.local_changed});
+                    item.kind = probe.local_changed ? StatusKind::Upload : StatusKind::Download; item.detail = HELD_TEXT;
+                    finish(); return;
+                }
+                sync_hold_release(*model, job.recipe.id);   // nothing waits (or both sides changed, which is the player's to settle anyway)
+            }
 
             if (!full)
             {
@@ -902,6 +953,7 @@ namespace gssui
                     }
                     sync.set_cancel(cancel);
                     const gss::Outcome out = sync.execute(target, plan);
+                    if (out.ok) { sync_hold_release(*model, job.recipe.id); }   // it got through (also past a late "Cancel")
                     if (out.cancelled)
                     {
                         item.kind = plan.action == gss::Action::Upload ? StatusKind::Upload : StatusKind::Download;

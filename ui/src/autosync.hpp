@@ -27,6 +27,10 @@ namespace gssui
             /// The player's "Sync all": sync_now(), counted, so that it can be shown ("Synced 2 of 5") and stopped.
             void sync_all();
             void cancel_sync_all();
+            /// The player cancelled this game's sync: leave it alone until they ask for it, play it, or its saves change (see SyncHold).
+            void hold(const std::string &id);
+            /// The player asked for a sync of everything, or turned automatic sync back on.
+            void release_holds();
             /// True while a "Sync all" is under way, with how many of its games have been dealt with.
             bool sync_all_progress(int &done, int &total) const;
             /// Tells the scheduler the user is active (it looks a bit more often while someone is there).

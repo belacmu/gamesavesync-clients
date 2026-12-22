@@ -274,7 +274,7 @@ namespace gssui
         gss::Json doc;
         if (!gss::Json::parse(json, doc) || !doc.is_object()) { return; }
         const std::string cmd = doc.get("cmd").str();
-        if (cmd == "sync_now") { sync_now(); }
+        if (cmd == "sync_now") { m_impl->autoSync.release_holds(); sync_now(); }   // the player asked (the overlay's button)
         else if (cmd == "pause") { set_auto_enabled(false); }
         else if (cmd == "resume") { set_auto_enabled(true); }
         else if (cmd == "sync_game") { m_impl->autoSync.sync_game_now(doc.get("game").str()); }
@@ -354,7 +354,7 @@ namespace gssui
         if (on) { m_impl->model.config.set("paused_reason", ""); }
         m_impl->model.config.set("auto", on);
         m_impl->model.save_config();
-        if (on) { m_impl->autoSync.sync_now(); }
+        if (on) { m_impl->autoSync.release_holds(); m_impl->autoSync.sync_now(); }
         m_impl->model.dirty = true;
     }
 
