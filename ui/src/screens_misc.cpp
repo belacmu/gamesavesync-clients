@@ -434,7 +434,7 @@ namespace gssui
                         out.push_back({"About", "", true, [](Ctx &c)
                             {
                                 c.nav.push(make_message("GameSaveSync " + c.model.plat.version,
-                                    "Keeps your game saves up to date on all your devices through your own " + c.model.plat.cloud->name() + ", so the newest save is there when you sit down to play. Every older save is kept, and a save is never replaced without a backup.\n\nFiles are kept in " + c.model.plat.data_dir + ".\n\nFont: Roboto (Apache License 2.0).", Tone::Neutral));
+                                    "Keeps your game saves up to date on all your devices through your own " + c.model.plat.cloud->name() + ", so the newest save is there when you sit down to play.\n\nSource code (GPL-3.0): github.com/belacmu/gamesavesync-clients\n\nFiles are kept in " + c.model.plat.data_dir + ".\n\nFont: Roboto (Apache License 2.0).", Tone::Neutral));
                             }, nullptr});
                         return out;
                     }

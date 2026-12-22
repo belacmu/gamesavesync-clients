@@ -515,7 +515,7 @@ na	text	Release notes	ui/pages/settings/view.go
 done	text	About Carryover	ui/pages/settings/view.go
 na	text	Commit {{.Commit}}	ui/pages/settings/view.go
 na	text	Commit {{.Commit}}, with uncommitted changes	ui/pages/settings/view.go
-missing	text	Source code	ui/pages/settings/view.go	About has no source code link
+done	text	Source code	ui/pages/settings/view.go
 done	text	Open logs folder	ui/pages/settings/view.go
 done	text	When reporting a problem, attach carryover.log from this folder (and carryover.1.log if it happened a while ago).	ui/pages/settings/view.go
 done	text	Trash	ui/pages/trash/view.go
