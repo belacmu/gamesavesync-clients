@@ -549,7 +549,7 @@ later	text	Starting with {{.Emulator}} in {{.Count}} second	ui/prompts/emulator.
 later	text	Stop countdown	ui/prompts/emulator.go	emulators: put off by the owner
 done	text	Save conflict — {{.Game}}	ui/prompts/queue.go
 done	text	Decide later	ui/prompts/queue.go
-missing	text	Skip sync and play	ui/prompts/queue.go	in a conflict there is no "skip sync and play"
+done	text	Skip sync and play	ui/prompts/queue.go
 done	text	Play {{.Game}}	ui/prompts/queue.go
 done	text	{{.Game}} is being played elsewhere	ui/prompts/queue.go
 done	text	{{.Device}} started playing at {{.Time}}. If you play here too, you may get a save conflict when both devices upload.	ui/prompts/queue.go

@@ -374,15 +374,36 @@ int main()
         a.pump([&]() { return a.starts > before; }, 2500);
         check(a.starts == before, "a conflict stops the game from starting until the player chooses");
         check(a.save() == "a's version", "(setup) nothing was replaced while the prompt is up");
-        a.press(Key::Accept);                                      // the prompt starts on "Decide later": a press at once decides nothing
+        a.press(Key::Back);                                        // back out: nothing is decided and nothing starts
         a.pump([&]() { return a.starts > before; }, 800);
-        check(a.starts == before && a.save() == "a's version" && a.app->screen_depth() == 1, "a press on the conflict prompt at once changes nothing and starts nothing");
-        a.play_from_home();                                        // play again: the same prompt
+        check(a.starts == before && a.save() == "a's version" && a.app->screen_depth() == 1, "backing out of the conflict prompt changes nothing and starts nothing");
+        a.play_from_home();
         a.pump([&]() { return a.starts > before; }, 2500);
+        a.wait(1500);
+        if (const char *shots = std::getenv("PLAY_SHOTS"))
+        {
+            for (const auto &[w, h] : {std::pair<int, int>{480, 320}, {720, 480}})
+            {
+                Canvas canvas(w, h);
+                a.app->update(0.016f); a.app->draw(canvas);
+                write_bmp(canvas, std::string(shots) + "/play-conflict-" + std::to_string(w) + ".bmp");
+            }
+        }
+        a.press(Key::Accept);                                      // the prompt starts on "Skip sync and play"
+        a.pump([&]() { return a.starts > before; }, 8000);
+        check(a.starts == before + 1 && a.save() == "a's version" && cloud_save(cloud) == "b's version", "skip sync and play: the game starts and neither side is touched");
+        a.running = false;
+        a.pump([&]() { return !a.marker(); }, 10000);
+        a.wait(500);
+        check(a.save() == "a's version" && cloud_save(cloud) == "b's version" && !lock_exists(cloud), "after the game both are still there and the game is released: " + cloud_save(cloud));
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        const int again = a.starts;
+        a.play_from_home();                                        // play again: the same prompt
+        a.pump([&]() { return a.starts > again; }, 2500);
         a.wait(1500);                      // (it takes a moment to look at both sides before it asks)
-        a.press(Key::Right); a.press(Key::Accept);                 // the prompt starts on "Decide later"; one to the right is "Keep this device"
-        a.pump([&]() { return a.starts > before; }, 10000);
-        check(a.starts == before + 1, "after choosing, the game starts: starts=" + std::to_string(a.starts) + " before=" + std::to_string(before) + " depth=" + std::to_string(a.app->screen_depth()));
+        a.press(Key::Right); a.press(Key::Accept);                 // one to the right of "Skip sync and play" is "Keep this device"
+        a.pump([&]() { return a.starts > again; }, 10000);
+        check(a.starts == again + 1, "after choosing, the game starts: starts=" + std::to_string(a.starts) + " before=" + std::to_string(again) + " depth=" + std::to_string(a.app->screen_depth()));
         check(a.save() == "a's version", "the chosen save is the one played");
         a.running = false; a.pump([&]() { return !a.marker(); });
         check(cloud_save(cloud) == "a's version", "and it is what is uploaded at the end");

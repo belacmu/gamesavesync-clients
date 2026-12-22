@@ -598,6 +598,13 @@ namespace gssui
                     {
                         if (index == 1) { execute(ctx, deletes_cloud() ? gss::Resolution::DeleteCloud : gss::Resolution::LocalActive); }
                         else if (index == 2) { execute(ctx, gss::Resolution::CloudActive); }
+                        else if (m_play)
+                        {
+                            // Carryover's "Skip sync and play": nothing is read over or written, the game starts with this device's saves; the upload afterwards finds the
+                            // same conflict and leaves both as they are.
+                            ctx.model.add_log("Skipped the sync before playing: " + m_id);
+                            begin_play(ctx);
+                        }
                         else { ctx.nav.pop(); }   // "Decide later": the first answer, the one that changes nothing
                     }
                     else if (m_state == State::AskLock)
@@ -692,7 +699,7 @@ namespace gssui
                     const int by = top + cardH + f.m.u(14);
                     const int gb = f.m.u(10), bw = (content.w - 2 * pad - 2 * gb) / 3;
                     Rect later{pad, by, bw, bh}, a{pad + bw + gb, by, bw, bh}, b{pad + 2 * (bw + gb), by, bw, bh};
-                    draw_button(f, later, "Decide later", m_focus == 0, Tone::Neutral);
+                    draw_button(f, later, m_play ? (size == Size::Small ? "Skip and play" : "Skip sync and play") : "Decide later", m_focus == 0, Tone::Neutral);
                     draw_button(f, a, erases ? "Delete the cloud saves" : "Keep this device", m_focus == 1, erases ? Tone::Bad : Tone::Accent);
                     draw_button(f, b, "Keep Drive's", m_focus == 2, Tone::Accent);
                     f.hit(later, 0); f.hit(a, 1); f.hit(b, 2);
