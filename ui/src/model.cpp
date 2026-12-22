@@ -130,7 +130,11 @@ namespace gssui
     std::string Model::device() const { return !config.get("device").str().empty() ? config.get("device").str() : (!plat.default_device.empty() ? plat.default_device : std::string("This device")); }
     int Model::keep() const
     {
-        if (config.has("keep")) { return static_cast<int>(config.get("keep").num(5)); }   // the player chose
+        if (config.has("keep"))   // the player chose; 0 is "cloud backups off", which only Carryover's layout has
+        {
+            const int chosen = static_cast<int>(config.get("keep").num(5));
+            return chosen < 1 && !config.get("carryover").boolean(false) ? 5 : chosen;
+        }
         // In Carryover's layout the cloud backups are Carryover's own setting (settings.json "backupRetention"; its default is off), so a device behaves as Carryover's apps do:
         // an upload then moves only the changed files, instead of also copying Drive's current save into a backup first.
         if (config.get("carryover").boolean(false))

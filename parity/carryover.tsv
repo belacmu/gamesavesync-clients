@@ -493,10 +493,10 @@ na	text	Dark	ui/pages/settings/view.go	no themes or languages
 na	text	Light	ui/pages/settings/view.go	no themes or languages
 na	text	Language	ui/pages/settings/view.go	no themes or languages
 na	text	Restart Carryover to apply the language.	ui/pages/settings/view.go	no themes or languages
-missing	text	Back up saves to the cloud before they're overwritten	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
-missing	text	Keeps older versions of your saves in the cloud, so a sync that went wrong can be undone. Makes syncing a little slower.	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
-missing	text	Backups to keep per game (1–100)	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
-missing	text	Older backups are deleted once there are more than this; pinned backups are always kept.	ui/pages/settings/view.go	cloud backups cannot be turned off here, and the count only steps through 2, 3, 5, 10, 20
+done	text	Back up saves to the cloud before they're overwritten	ui/pages/settings/view.go
+done	text	Keeps older versions of your saves in the cloud, so a sync that went wrong can be undone. Makes syncing a little slower.	ui/pages/settings/view.go
+done	text	Backups to keep per game (1–100)	ui/pages/settings/view.go
+done	text	Older backups are deleted once there are more than this; pinned backups are always kept.	ui/pages/settings/view.go
 done	text	Each backup is a zip uploaded before a sync replaces saves, so syncing gets slower, especially after playing.	ui/pages/settings/view.go	our names differ
 done	text	Before a download replaces this device's saves, a copy is kept on this device instead.	ui/pages/settings/view.go	our names differ
 done	text	Copies to keep per game (1–100)	ui/pages/settings/view.go	our names differ

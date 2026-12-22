@@ -351,6 +351,18 @@ int main()
         check(a.app->model().find("insaniquarium")->recipe.name == "Aquarium!", "a rename made on the PC is picked up: " + a.app->model().find("insaniquarium")->recipe.name);
     }
 
+    // ---- "Back up saves to the cloud" can be turned off, and then an upload makes no backup ----
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        check(a.app->model().keep() == 5, "(setup) backups are on");
+        a.app->model().config.set("keep", 0);
+        check(a.app->model().keep() == 0 && a.app->model().settings().keep == 0, "off is kept as 0");
+        a.app->model().config.set("carryover", false);
+        check(a.app->model().keep() == 5, "the layout without backups settings keeps its versions");
+    }
+
     // ---- both devices changed the save: the player chooses before the game starts ----
     {
         MemoryFiles cloud; gss::FakeClock clock;

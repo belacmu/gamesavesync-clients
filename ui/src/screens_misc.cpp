@@ -413,7 +413,13 @@ namespace gssui
                     }
                     if (m_advanced)
                     {
-                        out.push_back({"Versions kept per device", std::to_string(ctx.model.keep()), true, [](Ctx &c) { step_keep(c, 1); }, [](Ctx &c, int d) { step_keep(c, d); }});
+                        // In Carryover's layout these are Carryover's "Backups" settings: cloud backups on or off (off is stored as 0), then how many, 1 to 100.
+                        if (carryover_enabled(ctx.model))
+                        {
+                            out.push_back({"Back up saves to the cloud", ctx.model.keep() > 0 ? "on" : "off", true, [](Ctx &c) { open_backups(c); }, nullptr});
+                            if (ctx.model.keep() > 0) { out.push_back({"Backups to keep per game", std::to_string(ctx.model.keep()), true, [](Ctx &c) { open_backup_count(c); }, [](Ctx &c, int d) { step_backups(c, d); }}); }
+                        }
+                        else { out.push_back({"Versions kept per device", std::to_string(ctx.model.keep()), true, [](Ctx &c) { step_keep(c, 1); }, [](Ctx &c, int d) { step_keep(c, d); }}); }
                         // Carryover's layout also has Carryover's own second setting (0.8.2): the copies of this device's saves kept on it before a download replaces them.
                         if (carryover_enabled(ctx.model)) { out.push_back({"Copies of saves kept on this device", std::to_string(ctx.model.safety_copies()), true, [](Ctx &c) { step_safety(c, 1); }, [](Ctx &c, int d) { step_safety(c, d); }}); }
                         out.push_back({"Share saves with Carryover", carryover_enabled(ctx.model) ? "on" : "off", true, [](Ctx &c) { open_carryover(c); }, nullptr});
@@ -668,6 +674,35 @@ namespace gssui
                     ctx.model.config.set("safety_copies", options[index]);
                     ctx.model.save_config();
                     ctx.model.dirty = true;
+                }
+                static void set_keep(Ctx &ctx, int count)
+                {
+                    ctx.model.config.set("keep", count);
+                    ctx.model.save_config();
+                    ctx.model.dirty = true;
+                }
+                static void open_backups(Ctx &ctx)
+                {
+                    ctx.nav.push(make_choice_list("Cloud backups",
+                        "Keeps older versions of your saves in the cloud, so a sync that went wrong can be undone. Makes syncing a little slower.",   // Carryover's words
+                        {"On", "Off"}, ctx.model.keep() > 0 ? 0 : 1,
+                        [](Ctx &c, int index) { if ((index == 0) != (c.model.keep() > 0)) { set_keep(c, index == 0 ? 5 : 0); } }));   // 5 is Carryover's default count
+                }
+                static void step_backups(Ctx &ctx, int direction)
+                {
+                    static const int options[] = {1, 2, 3, 5, 10, 20, 50, 100};
+                    int index = 3;
+                    for (int i = 0; i < 8; ++i) { if (options[i] == ctx.model.keep()) { index = i; } }
+                    set_keep(ctx, options[std::max(0, std::min(7, index + direction))]);
+                }
+                static void open_backup_count(Ctx &ctx)
+                {
+                    static const int options[] = {1, 2, 3, 5, 10, 20, 50, 100};
+                    std::vector<std::string> items;
+                    int current = -1;
+                    for (int i = 0; i < 8; ++i) { items.push_back(std::to_string(options[i])); if (options[i] == ctx.model.keep()) { current = i; } }
+                    ctx.nav.push(make_choice_list("Backups to keep per game", "Older backups are deleted once there are more than this; pinned backups are always kept.",   // Carryover's words
+                        items, current, [](Ctx &c, int index) { set_keep(c, options[index]); }));
                 }
                 static void step_keep(Ctx &ctx, int direction)
                 {
