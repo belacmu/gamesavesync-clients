@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <vector>
+#include "../../core/testsupport/cloudsave.hpp"
 #include "../../core/testsupport/memory.hpp"
 #include "../../core/testsupport/zlibcodec.hpp"
 
@@ -135,6 +136,7 @@ namespace
         return out + "</SaveGame>";
     }
     std::string zpack(const std::string &s) { gss::ZlibCodec c; std::string z; c.deflate(s, z); return z; }
+    std::string unzst(const std::string &z) { gss::MemoryFiles m; m.put("/x", "a.zst", z); return read_cloud_save(m, "/x", "a"); }
     std::string zunpack(const std::string &z) { gss::ZlibCodec c; std::string p; c.inflate(z, p); return p; }
     int versions_on_drive(gss::FakeDriveServer &server)
     {
@@ -143,6 +145,7 @@ namespace
         return n;
     }
 
+    // The Mac acts at 500: with the computer busy, the job may need until about 250 for its own first upload, and a Mac that comes before it meets a conflict.
     void run_job(double seconds)
     {
         world().end_at = seconds;
@@ -251,9 +254,9 @@ namespace
         w.put_save("0100e65002bb8000", 0, {{"Espresso_1/Espresso_1", zpack(farm_xml(6))}, {"Espresso_1/SaveGameInfo", "info"}});
         w.home_up = true; w.net_up = true;
         Mac mac(server);
-        w.at(200, [&] { CHECK(mac.go().ok); });                // the Mac takes the Switch's day 6...
-        w.at(210, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
-        w.at(220, [&] { CHECK(mac.go().ok); });                // ...plays to day 8 and uploads it
+        w.at(500, [&] { CHECK(mac.go().ok); });                // the Mac takes the Switch's day 6...
+        w.at(510, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
+        w.at(520, [&] { CHECK(mac.go().ok); });                // ...plays to day 8 and uploads it
         run_job(1500);   // generous: a loaded Mac runs the job slowly in real time
         const auto save = w.read_save("0100e65002bb8000", 0);
         CHECK(save.count("Espresso_1/Espresso_1") == 1);
@@ -275,9 +278,9 @@ namespace
         w.put_save("0100e65002bb8000", 0, {{"Espresso_1/Espresso_1", zpack(big_farm_xml(6))}, {"Espresso_1/SaveGameInfo", "info"}});
         w.home_up = true; w.net_up = true;
         Mac mac(server);
-        w.at(200, [&] { CHECK(mac.go().ok); });
-        w.at(210, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", big_farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
-        w.at(220, [&] { CHECK(mac.go().ok); });
+        w.at(500, [&] { CHECK(mac.go().ok); });
+        w.at(510, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", big_farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
+        w.at(520, [&] { CHECK(mac.go().ok); });
         run_job(1500);
         const auto save = w.read_save("0100e65002bb8000", 0);
         CHECK(save.count("Espresso_1/Espresso_1") == 1);
@@ -301,9 +304,9 @@ namespace
         w.home_up = true; w.net_up = true;
         Mac mac(server);
         CHECK(mac.use_carryover());
-        w.at(200, [&] { CHECK(mac.go().ok); });                // the Mac takes the Switch's day 6 (converted to the PC's XML)...
-        w.at(210, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", big_farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
-        w.at(220, [&] { CHECK(mac.go().ok); });                // ...plays to day 8 and uploads it
+        w.at(500, [&] { CHECK(mac.go().ok); });                // the Mac takes the Switch's day 6 (converted to the PC's XML)...
+        w.at(510, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", big_farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
+        w.at(520, [&] { CHECK(mac.go().ok); });                // ...plays to day 8 and uploads it
         run_job(1500);
         const auto save = w.read_save("0100e65002bb8000", 0);
         CHECK(save.count("Espresso_1/Espresso_1") == 1);
@@ -311,14 +314,14 @@ namespace
         if (save.count("Espresso_1/Espresso_1")) { CHECK(gss::looks_like_zlib(save.at("Espresso_1/Espresso_1"))); }
         CHECK_EQ(w.journal_overflows, 0);
         CHECK_EQ(w.unmounts_uncommitted, 0);
-        // the layout is Carryover's: a shared library naming one game for both devices, the game's own folder, plain XML in the cloud, no version bundle
+        // the layout is Carryover's: a shared library naming one game for both devices, the game's own folder, the PC's XML in the cloud (compressed, as Carryover keeps it), no version bundle
         std::string library;
         bool inLibrary = false, plain = false, bundled = false;
         for (const auto &[id, node] : server.drive.nodes)
         {
             if (node.trashed) { continue; }
             if (node.name == "library.json") { library = node.data; inLibrary = true; }
-            if (node.name == "Espresso_1" && node.data == big_farm_xml(8)) { plain = true; }
+            if (node.name == "Espresso_1.zst" && node.data.size() < 400 * 1024 && unzst(node.data) == big_farm_xml(8)) { plain = true; }
             if (node.name == "bundle.zlib") { bundled = true; }
         }
         CHECK(inLibrary && plain && !bundled);
@@ -339,15 +342,16 @@ namespace
         w.put_save("0100e65002bb8000", 0, {{"Espresso_1/Espresso_1", zpack(farm_xml(6))}, {"Espresso_1/SaveGameInfo", "info"}});
         w.home_up = true; w.net_up = true;
         Mac mac(server);
-        w.at(200, [&] { CHECK(mac.go().ok); });
-        w.at(210, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
-        w.at(220, [&] { CHECK(mac.go().ok); });
+        w.at(500, [&] { CHECK(mac.go().ok); });
+        w.at(510, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
+        w.at(520, [&] { CHECK(mac.go().ok); });
         run_job(1500);
         const auto save = w.read_save("0100e65002bb8000", 0);
         CHECK(save.count("Espresso_1/Espresso_1") == 1);
         if (save.count("Espresso_1/Espresso_1"))
         {
             CHECK((zunpack(save.at("Espresso_1/Espresso_1")) == farm_xml(8)) == proven);   // applied only once trusted
+            if (gsstest::failures()) { std::printf("%s\n", job_log().c_str()); }
         }
         CHECK_EQ(w.unmounts_uncommitted, 0);
         common_rules(proven ? "earned trust" : "no trust yet");
@@ -458,9 +462,9 @@ namespace
         w.put_save("0100e65002bb8000", 0, {{"Espresso_1/Espresso_1", original}, {"Espresso_1/SaveGameInfo", "info"}});
         w.home_up = true; w.net_up = true;
         Mac mac(server);
-        w.at(200, [&] { CHECK(mac.go().ok); });
-        w.at(210, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
-        w.at(220, [&] { w.commit_fails = true; CHECK(mac.go().ok); });
+        w.at(500, [&] { CHECK(mac.go().ok); });
+        w.at(510, [&] { mac.disk.put(mac.root, "Espresso_1/Espresso_1", farm_xml(8)); mac.disk.put(mac.root, "Espresso_1/SaveGameInfo", "x"); });
+        w.at(520, [&] { w.commit_fails = true; CHECK(mac.go().ok); });
         run_job(1500);   // generous: a loaded Mac runs the job slowly in real time
         const auto save = w.read_save("0100e65002bb8000", 0);
         CHECK(save.count("Espresso_1/Espresso_1") == 1);

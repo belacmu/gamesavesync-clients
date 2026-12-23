@@ -9,9 +9,14 @@ BUILD    := build
 test: $(BUILD)/tests
 	./$(BUILD)/tests
 
-$(BUILD)/tests: $(SRC) $(TESTSRC) $(wildcard include/gss/*.hpp) $(wildcard tests/*.hpp) $(wildcard testsupport/*.hpp)
-	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined $(SRC) $(TESTSRC) -o $@ -lz
+# File by file, so that `make -j8 test` uses the whole computer and a change rebuilds only what it touches.
+OBJ := $(patsubst %.cpp,$(BUILD)/obj/%.o,$(SRC) $(TESTSRC))
+$(BUILD)/obj/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -MMD -MP -c $< -o $@
+$(BUILD)/tests: $(OBJ)
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined $(OBJ) -o $@ -lz
+-include $(OBJ:.o=.d)
 
 clean:
 	rm -rf $(BUILD)
@@ -44,3 +49,10 @@ wire:
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(SRC) testsupport/fakedrive.cpp testsupport/memory.cpp wire/httpserver.cpp wire/wire_test.cpp ../shells/desktop/platform.cpp -o $(BUILD)/wire -lz -lcurl -lpthread
 	./$(BUILD)/wire
+
+# What our compressor writes, unpacked by the real zstd tool (needs Homebrew's zstd).
+.PHONY: zstdpack
+zstdpack: $(BUILD)/tests
+	mkdir -p $(BUILD)/zstdpack
+	GSS_ZSTD_OUT=$(BUILD)/zstdpack ./$(BUILD)/tests > /dev/null
+	@for f in $(BUILD)/zstdpack/*.zst; do zstd -dqc $$f | cmp - $${f%.zst} || exit 1; done; echo "$$(ls $(BUILD)/zstdpack/*.zst | wc -l) frames unpacked by zstd, all the same"

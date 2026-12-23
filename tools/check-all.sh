@@ -45,7 +45,7 @@ sh tools/sync-recipes.sh || exit 1
 
 # ---- phase 1: builds and the independent checks, all at once ----
 echo "== building and checking (in parallel)"
-start core_chain  "core tests, drive over real sockets, memory budget"        core  sh -c 'make test && make wire && make membudget'
+start core_chain  "core tests, drive over real sockets, memory budget"        core  sh -c 'make -j8 test && make wire && make membudget'
 start ui_build    "ui test programs (compiled once per flavour, in parallel)" ui    make build/autosync build/uitests build/playtests build/screens
 UI_BUILD_PID=$LASTPID
 start sim_build   "virtual Switch (build)"                                    shells/switch-sim make build/sim

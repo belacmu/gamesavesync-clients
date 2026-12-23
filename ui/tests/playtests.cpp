@@ -16,6 +16,7 @@
 #include "../src/titles_ui.hpp"
 #include "gss/carryover.hpp"
 #include "gss/sync.hpp"
+#include "../../core/testsupport/cloudsave.hpp"
 #include "../../core/testsupport/memory.hpp"
 #include "../../core/testsupport/zlibcodec.hpp"
 
@@ -175,7 +176,7 @@ namespace
     {
         const std::string key = cloud_key(cloud);
         std::string out;
-        cloud.read("/cloud", "games/" + key + "/current/saves/" + file, out);
+        saved_in_cloud(cloud, "games/" + key + "/current/saves/" + file, out);
         return out;
     }
 } // namespace
@@ -916,7 +917,7 @@ int main()
             clock.time += 5;
             d.settle(); d.wait(2000);
             std::string up;
-            check(cloud.read("/cloud", "games/c1/current/saves/0.celeste", up) && up == "summit", "and its saves go to that very game on Drive");
+            check(saved_in_cloud(cloud, "games/c1/current/saves/0.celeste", up) && up == "summit", "and its saves go to that very game on Drive");
             d.app->model().remove_game(id);
             d.wait(1500);
             check(names() == "Celeste;", "no longer synced here, it needs setting up again: " + names());
@@ -949,7 +950,7 @@ int main()
             m.revision++; clock.time += 5;
             d.settle(); d.wait(2000);
             std::string up;
-            check(cloud.read("/cloud", "games/" + libraryId + "/current/tanks/a.tank", up) && !cloud.read("/cloud", "games/" + libraryId + "/current/tanks/log.txt", up), "and its files are synced, the others not");
+            check(saved_in_cloud(cloud, "games/" + libraryId + "/current/tanks/a.tank", up) && !saved_in_cloud(cloud, "games/" + libraryId + "/current/tanks/log.txt", up), "and its files are synced, the others not");
         }
     }
 
@@ -2129,7 +2130,7 @@ int main()
         d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
         // the second location has no folder on this device: it is not synced here until one is chosen
         const std::string gameKey = library().get("games").items()[0].get("id").str();
-        auto cloud_mods = [&](const std::string &file) { std::string out; cloud.read("/cloud", "games/" + gameKey + "/current/mods/" + file, out); return out; };
+        auto cloud_mods = [&](const std::string &file) { std::string out; saved_in_cloud(cloud, "games/" + gameKey + "/current/mods/" + file, out); return out; };
         d.disk.put("/aaa", "a.cfg", "mod settings");
         d.disk.put("/Zeta", "z.cfg", "a folder with a capital: it must not jump ahead of the lowercase ones (case does not split the list)");
         check(cloud_mods("a.cfg").empty(), "(setup) nothing of the second location is in the cloud");
@@ -2167,8 +2168,8 @@ int main()
         d.pump([&]() { return slots().items().size() == 3; }, 4000);
         check(slots().items().size() == 3 && slots().items()[2].get("key").str() == "screenshots" && slots().items()[2].get("label").str() == "Screenshots", "Add makes a new save location");
         check(library().get("games").items()[0].get("devices").get("dev-a").get("paths").get("screenshots").str() == "/aab", "with this device's folder for it");
-        for (int i = 0; i < 60; ++i) { std::string t; if (cloud.read("/cloud", "games/" + gameKey + "/current/screenshots/e.dat", t)) { break; } clock.time += 30; d.wait(40); }
-        { std::string t; check(cloud.read("/cloud", "games/" + gameKey + "/current/screenshots/e.dat", t) && t == "extra", "and it is synced too"); }
+        for (int i = 0; i < 60; ++i) { std::string t; if (saved_in_cloud(cloud, "games/" + gameKey + "/current/screenshots/e.dat", t)) { break; } clock.time += 30; d.wait(40); }
+        { std::string t; check(saved_in_cloud(cloud, "games/" + gameKey + "/current/screenshots/e.dat", t) && t == "extra", "and it is synced too"); }
         d.pump([&]() { return d.app->screen_title().rfind("Save locations of", 0) == 0 && d.app->screen_depth() == 4; }, 3000);
         // a location this device does not sync (the second) can be removed; the main one cannot
         for (int i = 0; i < 13; ++i) { d.press(Key::Down); }         // the second location's rows: heading, Name, Folder, On Desktop, Only, Leave out, Stop syncing, Remove

@@ -22,6 +22,7 @@ namespace gss
         bool restored{};
         std::string summary_text;     // how far the save has got ("Espresso, Winter, day 6, year 1, 32.3 h"), "" if the recipe has no summary
         double summary_progress{-1};
+        uint64_t bytes{}, stored{};   // Carryover's layout only: the size of the files, and what they take in the cloud (0 if that is the same)
     };
 
     constexpr int FORMAT_KNOWN = 2;

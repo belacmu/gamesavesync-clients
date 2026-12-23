@@ -5,6 +5,7 @@
 #include "gss/sha256.hpp"
 #include "gss/zipread.hpp"
 #include "test.hpp"
+#include "../testsupport/cloudsave.hpp"
 #include "../testsupport/memory.hpp"
 #include "../testsupport/zlibcodec.hpp"
 
@@ -82,7 +83,7 @@ namespace
             if (!who.plan(game, slots, plan, error) || plan.action != expect) { std::printf("    planned %d (%s), expected %d\n", static_cast<int>(plan.action), error.c_str(), static_cast<int>(expect)); return false; }
             return who.apply(game, slots, plan).ok;
         }
-        std::string cloud_file(const std::string &key) { return read(cloudDisk, "/cloud/games/stardew/current", key); }
+        std::string cloud_file(const std::string &key) { return read_cloud_save(cloudDisk, "/cloud/games/stardew/current", key); }
         std::string manifest_text() { return read(cloudDisk, "/cloud/games/stardew", "manifest.json"); }
         int safety_copies() { int n = 0; for (const auto &[path, data] : diskA.data) { (void)data; if (path.find("/state/carryover/safety/") == 0) { ++n; } } return n; }
     };

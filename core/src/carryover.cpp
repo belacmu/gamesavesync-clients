@@ -958,30 +958,41 @@ namespace gss::carryover
         std::vector<std::string> listed;
         if (!list_cloud_files(game_dir(game) + "/current", "", listed)) { return fail("could not list the cloud folder"); }
         const double tList = lap.take();
-        // The folder keeps the form it has: a folder Carryover compressed is added to in the compressed form, so nothing has to be uploaded twice and no file this
-        // device leaves alone (another slot, a filtered one) is left listed in a form it is not stored in.
-        const int format = plan.has_remote ? plan.remote.format : 0;
+        // Saves are stored compressed, as Carryover 0.8 does (each file as "<name>.zst", format 1). A folder in the plain form changes to it the next time its saves do:
+        // every file is uploaded once more, and the plain ones go only when the new manifest is there. A folder that holds files this device leaves alone (another save
+        // location, a filtered one) keeps its form, or they would be listed in one they are not stored in.
+        int format = plan.has_remote ? plan.remote.format : 1;
+        auto managed = [&](const std::string &key)
+        {
+            return std::any_of(slots.begin(), slots.end(), [&](const Slot &s) { return key.compare(0, s.key.size() + 1, s.key + "/") == 0 && in_slot(s, key.substr(s.key.size() + 1)); });
+        };
         std::set<std::string> inCloud;
-        for (const std::string &object : listed) { std::string key; if (logical_name(object, format, key)) { inCloud.insert(key); } }
-
-        std::vector<std::string> copy, del;
-        for (const auto &[key, info] : plan.local.files)
+        std::vector<std::string> copy, del, late;   // late: objects of the plain form, removed after the manifest
+        auto compare = [&]()
         {
-            const auto remote = plan.remote.files.find(key);
-            if (!plan.has_remote || remote == plan.remote.files.end() || !same_info(info, remote->second) || !inCloud.count(key)) { copy.push_back(key); }
-        }
-        for (const Slot &slot : slots)
-        {
-            const std::string prefix = slot.key + "/";
-            for (const std::string &key : inCloud)
+            inCloud.clear(); copy.clear(); del.clear();
+            for (const std::string &object : listed) { std::string key; if (logical_name(object, format, key)) { inCloud.insert(key); } }
+            const bool sameForm = plan.has_remote && plan.remote.format == format;
+            for (const auto &[key, info] : plan.local.files)
             {
-                if (key.compare(0, prefix.size(), prefix) != 0) { continue; }
-                if (!in_slot(slot, key.substr(prefix.size()))) { continue; }   // outside the filters: left as it is
-                if (!plan.local.files.count(key)) { del.push_back(key); }
+                const auto remote = plan.remote.files.find(key);
+                if (!sameForm || remote == plan.remote.files.end() || !same_info(info, remote->second) || !inCloud.count(key)) { copy.push_back(key); }
             }
+            for (const std::string &key : inCloud) { if (managed(key) && !plan.local.files.count(key)) { del.push_back(key); } }   // outside the filters: left as it is
+        };
+        compare();
+        if (plan.has_remote && plan.remote.format == 0 && !copy.empty())
+        {
+            bool whole = true;
+            for (const auto &[key, info] : plan.remote_all.files) { (void)info; if (!managed(key)) { whole = false; } }
+            // A save really called "<name>.zst" next to a "<name>" would be taken for its compressed form: such a folder stays as it is.
+            for (const std::string &object : listed) { std::string key; if (logical_name(object, 1, key) && (plan.remote_all.files.count(object) || plan.local.files.count(object))) { whole = false; } }
+            if (whole) { format = 1; compare(); }
         }
+        if (format == 1) { for (const std::string &object : listed) { std::string key; if (!logical_name(object, 1, key) && managed(object)) { late.push_back(object); } } }
         std::sort(copy.begin(), copy.end());
         std::sort(del.begin(), del.end());
+        std::map<std::string, uint64_t> stored;     // the length of each compressed object uploaded
 
         const bool changes = !copy.empty() || !del.empty();
         std::string error;
@@ -1003,7 +1014,8 @@ namespace gss::carryover
             if (!reader) { return fail("could not read " + key + " on this device"); }
             std::unique_ptr<FileWriter> writer = m_cloud.begin_write(current_path(game, key, format));
             if (!writer) { return fail("could not start uploading " + key); }
-            if (format == 1) { writer = std::make_unique<zstd::StoreWriter>(std::move(writer)); }
+            zstd::PackWriter *packer = nullptr;
+            if (format == 1) { auto wrapped = std::make_unique<zstd::PackWriter>(std::move(writer)); packer = wrapped.get(); writer = std::move(wrapped); }
             // Read, converted to the cloud's form, hashed and uploaded in one pass; the upload only becomes the cloud's file if it is what was planned.
             Digest digest;
             const ByteSink sink = [this, &digest, &writer](const char *data, size_t size) { digest.add(data, size); return !cancelled() && writer->write(data, size); };
@@ -1011,6 +1023,7 @@ namespace gss::carryover
             if (!stream_convert(slot->to_cloud, m_codec, rel, *reader, sink, streamError)) { writer->abort(); return cancelled() ? stopped() : fail("could not upload " + key + ": " + streamError); }
             if (digest.size != want.size || digest.sum.hex() != want.sha256) { writer->abort(); return fail(key + " changed while it was being uploaded; try again"); }
             if (!writer->commit()) { return fail("could not upload " + key); }
+            if (packer) { stored[key] = packer->stored(); }
         }
         // The last chance to stop: from here the old files go and the manifest is written, which is one step for the other devices.
         if (cancelled()) { return stopped(); }
@@ -1040,14 +1053,14 @@ namespace gss::carryover
             for (const auto &[key, info] : current.files) { if (!slot_of(key)) { manifest.files[key] = info; } }
         }
         manifest.format = format;
-        const std::set<std::string> uploaded(copy.begin(), copy.end());
         for (const auto &[key, info] : plan.local.files)
         {
             FileInfo entry = info;
             if (format == 1)
             {
                 const auto before = plan.remote.files.find(key);
-                entry.stored = uploaded.count(key) || before == plan.remote.files.end() ? zstd::StoreWriter::stored_size(info.size) : before->second.stored;
+                const auto sent = stored.find(key);
+                entry.stored = sent != stored.end() ? sent->second : before != plan.remote.files.end() ? before->second.stored : 0;
             }
             manifest.files[key] = entry;
         }
@@ -1062,6 +1075,7 @@ namespace gss::carryover
         }
         manifest.revision = new_revision(manifest);
         if (!m_cloud.write(manifest_path(game), write_manifest(manifest))) { return fail("the files were uploaded but manifest.json could not be written"); }
+        for (const std::string &object : late) { m_cloud.remove(game_dir(game) + "/current/" + object); }   // only clutter now
 
         if (!save_state(game, manifest, plan.signature)) { return fail("uploaded, but the sync state could not be recorded"); }
         if (backupKind == "cloud") { prune_backups(game); }   // only now that the upload worked
@@ -1529,7 +1543,8 @@ namespace gss::carryover
         // 3. The cloud's files become the backup's.
         std::vector<std::string> listed;
         if (!list_cloud_files(game_dir(game) + "/current", "", listed)) { return fail("could not list the cloud folder"); }
-        const int format = plan.has_remote ? plan.remote.format : 0;   // the folder keeps its form
+        const int format = plan.has_remote ? plan.remote.format : 1;   // the folder keeps its form
+        std::map<std::string, uint64_t> stored;
         {
             std::unique_ptr<FileWriter> writer;
             bool failed = false;
@@ -1539,10 +1554,12 @@ namespace gss::carryover
                 if (!wanted.count(entry.name)) { return destination; }
                 writer = m_cloud.begin_write(current_path(game, entry.name, format));
                 if (!writer) { failed = true; return destination; }
-                if (format == 1) { writer = std::make_unique<zstd::StoreWriter>(std::move(writer)); }
+                zstd::PackWriter *packer = nullptr;
+                if (format == 1) { auto wrapped = std::make_unique<zstd::PackWriter>(std::move(writer)); packer = wrapped.get(); writer = std::move(wrapped); }
                 FileWriter *w = writer.get();
+                const std::string name = entry.name;
                 destination.sink  = [w](const char *data, size_t size) { return w->write(data, size); };
-                destination.done  = [w]() { return w->commit(); };
+                destination.done  = [w, packer, name, &stored]() { if (!w->commit()) { return false; } if (packer) { stored[name] = packer->stored(); } return true; };
                 destination.abort = [w]() { w->abort(); };
                 return destination;
             }, error);
@@ -1579,7 +1596,7 @@ namespace gss::carryover
         {
             (void)entry;
             FileInfo info = backed.files.at(key);
-            info.stored = format == 1 ? zstd::StoreWriter::stored_size(info.size) : 0;
+            info.stored = format == 1 ? stored[key] : 0;
             manifest.files[key] = info;
         }
         manifest.revision = new_revision(manifest);

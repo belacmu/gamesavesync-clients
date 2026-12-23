@@ -4,7 +4,8 @@
 // background job (2 MiB heap) does not have, so only the recent output is kept in memory and, when a save is longer than that, the older part is read
 // back from a scratch file. The frame's own checksum is not checked: every file is checked against the size and SHA-256 in the cloud's manifest.
 //
-// Writing: frames of uncompressed blocks. Valid zstd that Carryover reads, so a folder that is already compressed can be added to without mixing forms.
+// Writing: a compressor for little memory (under half a megabyte): blocks of up to 60 KiB, looking back 64 KiB. Every compressed block is unpacked again and compared
+// with what went in before it is sent; one that did not come out the same, or did not get smaller, is sent as it is.
 #pragma once
 #include "gss/adapters.hpp"
 
@@ -27,24 +28,24 @@ namespace gss::zstd
     /// Decompresses every frame of `in` into `out`. False, with the reason, if the data is damaged, needs something this device has not, or `out` refuses.
     bool decompress(FileReader &in, const ByteSink &out, const Options &options, std::string &error);
 
-    /// Wraps what is written to it in one zstd frame of uncompressed blocks, written to `target` as it comes.
-    class StoreWriter : public FileWriter
+    /// Compresses what is written to it into one zstd frame, written to `target` as it comes.
+    class PackWriter : public FileWriter
     {
         public:
-            explicit StoreWriter(std::unique_ptr<FileWriter> target);
+            explicit PackWriter(std::unique_ptr<FileWriter> target);
+            ~PackWriter() override;
             bool write(const char *data, size_t size) override;
             bool commit() override;
             void abort() override;
             /// The length of the frame written, known after commit().
             uint64_t stored() const { return m_stored; }
-            /// The length of the frame for `size` bytes of content.
-            static uint64_t stored_size(uint64_t size);
 
         private:
+            struct Packer;
             bool block(bool last);
             bool put(const char *data, size_t size);
             std::unique_ptr<FileWriter> m_target;
-            std::string m_pending;
+            std::unique_ptr<Packer> m_packer;
             uint64_t m_stored{0};
             bool m_started{false};
             bool m_ok{true};

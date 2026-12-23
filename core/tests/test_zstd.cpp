@@ -72,7 +72,7 @@ namespace
     std::string store(const std::string &data)
     {
         std::string out;
-        zstd::StoreWriter writer(std::make_unique<Into>(&out));
+        zstd::PackWriter writer(std::make_unique<Into>(&out));
         writer.write(data.data(), data.size());
         writer.commit();
         return out;
@@ -219,9 +219,93 @@ void test_zstd()
         for (size_t size : {size_t(0), size_t(5), size_t(131072), size_t(131073), size_t(400000)})
         {
             const std::string data = content(size, 3), packed = store(data);
-            CHECK(packed.size() == zstd::StoreWriter::stored_size(size));
+            CHECK(size < 1000 || packed.size() < size / 4);
             CHECK(unpack(packed, out, 8u << 20) && out == data);
         }
+    }
+
+    // the compressor, over all kinds of content and written in odd pieces
+    {
+        uint32_t x = 99;
+        auto next = [&]() { x = x * 1664525u + 1013904223u; return x >> 8; };
+        for (int round = 0; round < 260; ++round)
+        {
+            const size_t size = round % 3 == 0 ? next() % 300 : round % 3 == 1 ? next() % 20000 : next() % 260000;
+            std::string data;
+            const int kind = round % 9, spread = 1 + static_cast<int>(next() % 256);
+            while (data.size() < size)
+            {
+                if (kind == 0) { data += static_cast<char>(next()); }                                                         // noise
+                else if (kind == 1) { data += static_cast<char>(next() % static_cast<uint32_t>(spread)); }                    // few symbols
+                else if (kind == 2) { data.append(1 + next() % 5000, static_cast<char>(next())); }                            // long runs
+                else if (kind == 3) { data += content(1 + next() % 3000, next()); }                                           // text
+                else if (kind == 4) { const uint32_t v = next() % 3 ? 0 : next(); data.append(reinterpret_cast<const char *>(&v), 4); }   // mostly empty records
+                else if (kind == 5 && data.size() > 100) { const size_t at = next() % (data.size() - 50); data += data.substr(at, 1 + next() % 90); data += static_cast<char>(next()); }   // near and far repeats
+                else if (kind == 6) { data += static_cast<char>(__builtin_ctz(next() | 0x10000)); }                           // very uneven shares
+                else if (kind == 7) { data += static_cast<char>(200 + next() % 50); if (next() % 9 == 0) { data += std::string(3, 'a'); } }
+                else { data += std::to_string(next()) + ","; }
+            }
+            data.resize(size);
+            std::string packed, out;
+            zstd::PackWriter writer(std::make_unique<Into>(&packed));
+            bool wrote = true;
+            for (size_t at = 0; at < size;) { const size_t n = std::min<size_t>(size - at, 1 + next() % 70000); wrote = writer.write(data.data() + at, n) && wrote; at += n; }
+            wrote = writer.commit() && wrote;
+            CHECK(wrote && packed.size() == writer.stored());
+            CHECK(packed.size() <= size + 6 + 3 * (size / (60 * 1024) + 1));                                                    // never more than the plain blocks
+            CHECK(unpack(packed, out, 256u << 10) && out == data);
+            if (const char *dir = std::getenv("GSS_ZSTD_OUT"))   // for the real zstd tool to check (make zstdpack)
+            {
+                const std::string base = std::string(dir) + "/" + std::to_string(round);
+                for (const auto &[name, text] : {std::pair<std::string, const std::string &>{base, data}, {base + ".zst", packed}}) { if (std::FILE *f = std::fopen(name.c_str(), "wb")) { std::fwrite(text.data(), 1, text.size(), f); std::fclose(f); } }
+            }
+        }
+    }
+
+    // a plain folder becomes a compressed one the next time its saves change, in full, and not before
+    {
+        MemoryFiles cloudDisk, disk;
+        FakeClock clock;
+        FolderCloud cloud(cloudDisk, "/cloud");
+        Syncer syncer(cloud, disk, clock, carryover::Device{"sw", "Switch"}, "/state", 0);
+        const std::vector<Slot> slots{Slot{"saves", "/saves", {}, {}}};
+        auto step = [&]() { Plan plan; std::string error; return syncer.plan("g1", slots, plan, error) && syncer.apply("g1", slots, plan, Resolution::Auto).ok; };
+        auto there = [&](const std::string &name) { std::string t; return cloudDisk.read("/cloud", "games/g1/current/" + name, t); };
+        auto manifest = [&](const std::function<void(carryover::Manifest &)> &change)
+        {
+            std::string text; carryover::Manifest m;
+            CHECK(cloudDisk.read("/cloud", "games/g1/manifest.json", text) && carryover::parse_manifest(text, m));
+            change(m);
+            cloudDisk.put("/cloud", "games/g1/manifest.json", carryover::write_manifest(m));
+        };
+        const std::string one = content(9000, 1), two = content(7000, 2);
+        disk.put("/saves", "one", one); disk.put("/saves", "two", two);
+        CHECK(step());
+        CHECK(there("saves/one.zst") && there("saves/two.zst") && !there("saves/one"));     // a new folder is compressed from the start
+        CHECK_EQ(folder_verdict(cloudDisk), std::string());
+        // the same folder as an older version left it
+        auto plain = [&]()
+        {
+            cloudDisk.remove("/cloud", "games/g1/current/saves/one.zst"); cloudDisk.remove("/cloud", "games/g1/current/saves/two.zst");
+            cloudDisk.put("/cloud", "games/g1/current/saves/one", one); cloudDisk.put("/cloud", "games/g1/current/saves/two", two);
+            manifest([](carryover::Manifest &m) { m.format = 0; for (auto &[k, f] : m.files) { (void)k; f.stored = 0; } });
+        };
+        plain();
+        CHECK(step());
+        CHECK(there("saves/one") && !there("saves/one.zst"));                               // nothing changed: left as it is
+        disk.put("/saves", "one", content(9100, 3));
+        CHECK(step());
+        CHECK(there("saves/one.zst") && there("saves/two.zst") && !there("saves/one") && !there("saves/two"));
+        CHECK_EQ(folder_verdict(cloudDisk), std::string());
+        // with a file this device leaves alone in it, the folder keeps its form
+        disk.put("/saves", "one", one);
+        CHECK(step());
+        plain();
+        cloudDisk.put("/cloud", "games/g1/current/other/x", "x");
+        manifest([](carryover::Manifest &m) { carryover::FileInfo f; f.size = 1; f.sha256 = sha256_hex("x"); m.files["other/x"] = f; });
+        disk.put("/saves", "one", content(9200, 4));
+        CHECK(step());
+        CHECK(there("saves/one") && !there("saves/one.zst") && there("other/x"));
     }
 
     // a folder Carryover compressed

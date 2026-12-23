@@ -6,6 +6,7 @@
 #include "gss/sha256.hpp"
 #include "gss/transform.hpp"
 #include "test.hpp"
+#include "../testsupport/cloudsave.hpp"
 #include "../testsupport/memory.hpp"
 #include "../testsupport/zlibcodec.hpp"
 
@@ -52,8 +53,9 @@ namespace
         {
             if (!entry.get("size").is_number() || !entry.get("sha256").is_string() || entry.get("sha256").str().size() != 64 || !entry.get("mtime").is_string()) { return "bad file entry " + key; }
             if (parse_time(entry.get("mtime").str()) < 0) { return "mtime of " + key + " is not RFC 3339"; }
-            std::string data;
-            if (cloud.read("games/" + game + "/current/" + key, data) != Result::Ok) { return "listed file missing from current/: " + key; }
+            bool found = false;
+            const std::string data = read_cloud_save(cloudDisk, "/cloud/games/" + game + "/current", key, &found);
+            if (!found) { return "listed file missing from current/: " + key; }
             if (data.size() != static_cast<size_t>(entry.get("size").num()) || sha256_hex(data) != entry.get("sha256").str()) { return "file does not match the manifest: " + key; }
             ++counted;
         }
@@ -434,7 +436,7 @@ void test_carryover()
             if (!back.ok) { std::printf("    restore copy: %s\n", back.message.c_str()); }
             CHECK(back.ok);
             CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Farm"), std::string("A again 3"));
-            CHECK_EQ(read(w.cloudDisk, "/cloud/games/stardew/current", "saves/Farm/Farm"), std::string("A again 3"));
+            CHECK_EQ(read_cloud_save(w.cloudDisk, "/cloud/games/stardew/current", "saves/Farm/Farm"), std::string("A again 3"));
             CHECK_EQ(noBackups.backups("stardew").size(), cloudBefore + 1);
             CHECK(noBackups.delete_backup("stardew", copies[0], error));
             for (const Syncer::BackupInfo &b : noBackups.list_backups("stardew")) { CHECK(b.name != copies[0]); }
@@ -468,7 +470,7 @@ void test_carryover()
         const Outcome refused = w.a.apply("stardew", w.slotsA, plan, Resolution::KeepLocal);   // "keep this device's saves" with nothing here
         CHECK(!refused.ok);
         CHECK_EQ(their_verdict(w.cloudDisk, "stardew"), std::string(""));
-        CHECK_EQ(read(w.cloudDisk, "/cloud/games/stardew/current/saves/Farm", "Farm"), std::string("day 1"));
+        CHECK_EQ(read_cloud_save(w.cloudDisk, "/cloud/games/stardew/current/saves/Farm", "Farm"), std::string("day 1"));
         CHECK(w.sync(w.a, w.slotsA, Action::Conflict, Resolution::KeepCloud));   // restoring from the cloud is the safe choice
         CHECK_EQ(read(w.diskA, "/a/saves", "Farm/Farm"), std::string("day 1"));
     }
@@ -683,7 +685,7 @@ void test_carryover()
         switchDisk.put("/save", "Farm_1/SaveGameInfo", "<Farmer>info 8</Farmer>");
         switchDisk.put("/save", "Farm_1/Farm_1_old", pack("the game's own backup, not synced"));
         CHECK(run(switchSide, swSlots, Action::Push));
-        CHECK_EQ(read(cloudDisk, "/cloud/games/stardew/current/saves/Farm_1", "Farm_1"), day8);
+        CHECK_EQ(read_cloud_save(cloudDisk, "/cloud/games/stardew/current/saves/Farm_1", "Farm_1"), day8);
         CHECK_EQ(their_verdict(cloudDisk, "stardew"), std::string(""));
         CHECK(run(pcSide, pcSlots, Action::Pull));
         CHECK_EQ(read(pcDisk, "/pc", "Farm_1/Farm_1"), day8);

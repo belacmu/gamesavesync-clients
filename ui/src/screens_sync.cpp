@@ -171,7 +171,7 @@ namespace gssui
                         std::string detail = m_check.detail + "\n";
                         if (!up && !m_check.latest.device.empty())
                         {
-                            detail += "Newest version: saved on " + m_check.latest.device + ", " + format_time(m_check.latest.time) + (m_check.latest.summary_text.empty() ? "" : " (" + m_check.latest.summary_text + ")") + "\n";
+                            detail += "Newest version: saved on " + m_check.latest.device + ", " + format_time(m_check.latest.time) + (m_check.latest.summary_text.empty() ? "" : " (" + m_check.latest.summary_text + ")") + (stored_text(m_check.latest).empty() ? "" : ", " + stored_text(m_check.latest)) + "\n";
                         }
                         detail += up ? "Drive keeps the previous version, so you can always go back." : "A backup of the current saves on this device is made first, and the files are checked before anything is replaced.";
                         c.text_wrapped({card.x + f.m.u(110), card.y + f.m.u(26) + c.line_height(f.m.large()) + f.m.u(14), card.w - f.m.u(140), card.h - f.m.u(80)}, detail, f.m.body(), f.theme.text_dim, 6);
@@ -632,6 +632,8 @@ namespace gssui
                 bool cancelling() const { return m_cancel && m_cancel->load(); }
 
                 // Carryover's DeletesCloud: keeping this device's saves would delete the cloud's, because there are none here (only in the shared layout, where it can be done).
+                static std::string files_text(int count, uint64_t bytes, bool shortly) { return std::to_string(count) + (count == 1 ? " file" : " files") + (bytes && !shortly ? ", " + size_text(bytes) : std::string()); }
+                static std::string stored_text(const gss::Pointer &p) { return p.stored && p.stored != p.bytes ? size_text(p.stored) + " in the cloud (compressed)" : std::string(); }
                 bool deletes_cloud() const { return m_check.plan.carryover && m_check.local_files == 0 && m_check.latest.count > 0; }
 
                 void draw_conflict(Frame &f, Rect content, Ctx &ctx, const GameEntry &game)
@@ -668,10 +670,13 @@ namespace gssui
                         if (localAhead || cloudAhead || localLater || cloudLater) { need += c.line_height(f.m.small()) + f.m.u(20); }
                         return need;
                     };
+                    // What the saves take on Drive, when that is another size than theirs and there is room for a line more.
+                    const std::string packed = stored_text(m_check.latest);
+                    const bool extra = !packed.empty() && top + cardHeight(false) + lh + f.m.u(14) + bh + f.m.u(8) <= content.bottom();
                     bool merge = false;
                     if (top + cardHeight(false) + f.m.u(14) + bh + f.m.u(8) > content.bottom()) { merge = true; }
-                    const int cardH = cardHeight(merge);
-                    auto card = [&](int x, const std::string &head, const std::string &files, const std::string &changedIn, const std::string &from, const std::string &progress, const std::string &badge)
+                    const int cardH = cardHeight(merge) + (extra ? lh : 0);
+                    auto card = [&](int x, const std::string &head, const std::string &files, const std::string &changedIn, const std::string &from, const std::string &progress, const std::string &badge, const std::string &size)
                     {
                         const std::string changed = merge ? files + "  -  " + changedIn : changedIn;
                         const Rect r{x, top, cardW, cardH};
@@ -696,14 +701,15 @@ namespace gssui
                             c.text(r.x + f.m.u(22), y, c.fit(progress, f.m.body(), r.w - f.m.u(44)), f.m.body(), f.theme.text);
                             y += c.line_height(f.m.body()) + f.m.u(8);
                         }
-                        for (const std::string &line : merge ? std::vector<std::string>{changed, from} : std::vector<std::string>{files, changed, from})
+                        for (const std::string &line : merge ? std::vector<std::string>{changed, from} : std::vector<std::string>{files, size, changed, from})
                         {
+                            if (line.empty()) { continue; }
                             c.text(r.x + f.m.u(22), y, c.fit(line, f.m.body(), r.w - f.m.u(44)), f.m.body(), f.theme.text_dim);
                             y += c.line_height(f.m.body()) + f.m.u(8);
                         }
                     };
-                    card(pad, "This device", std::to_string(m_check.local_files) + " files", "Changed " + format_time(static_cast<double>(m_check.local_newest)), "On " + ctx.model.device() + " (this one)", m_check.plan.local_summary.text, localAhead ? "Looks further along" : localLater ? "Changed more recently" : "");
-                    card(pad + cardW + gap, "Google Drive", std::to_string(m_check.latest.count) + " files", "Changed " + format_time(m_check.latest.time), "Saved on " + m_check.latest.device, m_check.latest.summary_text.empty() && !m_check.plan.local_summary.empty() ? std::string("No progress info (saved by an older version)") : m_check.latest.summary_text, cloudAhead ? "Looks further along" : cloudLater ? "Changed more recently" : "");
+                    card(pad, "This device", files_text(m_check.local_files, m_check.latest.bytes ? m_check.plan.local.total_bytes : 0, merge), "Changed " + format_time(static_cast<double>(m_check.local_newest)), "On " + ctx.model.device() + " (this one)", m_check.plan.local_summary.text, localAhead ? "Looks further along" : localLater ? "Changed more recently" : "", "");
+                    card(pad + cardW + gap, "Google Drive", files_text(m_check.latest.count, m_check.latest.bytes, merge), "Changed " + format_time(m_check.latest.time), "Saved on " + m_check.latest.device, m_check.latest.summary_text.empty() && !m_check.plan.local_summary.empty() ? std::string("No progress info (saved by an older version)") : m_check.latest.summary_text, cloudAhead ? "Looks further along" : cloudLater ? "Changed more recently" : "", extra ? packed : "");
                     const int by = top + cardH + f.m.u(14);
                     const int gb = f.m.u(10), bw = (content.w - 2 * pad - 2 * gb) / 3;
                     Rect later{pad, by, bw, bh}, a{pad + bw + gb, by, bw, bh}, b{pad + 2 * (bw + gb), by, bw, bh};

@@ -122,7 +122,12 @@ namespace gss
         if (cp.has_remote)
         {
             Snapshot remote;
-            for (const auto &[file, info] : cp.remote.files) { remote.files[rel_of(slots, file)] = info.sha256; }
+            for (const auto &[file, info] : cp.remote.files) 
+            {
+                remote.files[rel_of(slots, file)] = info.sha256;
+                plan.latest.bytes += info.size;
+                if (cp.remote.format == 1) { plan.latest.stored += info.stored ? info.stored : info.size; }
+            }
             plan.latest.version = cp.remote.revision;
             plan.latest.device  = cp.remote.device_name.empty() ? cp.remote.device : cp.remote.device_name;
             plan.latest.tree    = remote.fingerprint();

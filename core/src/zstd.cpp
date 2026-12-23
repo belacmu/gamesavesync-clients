@@ -1,6 +1,7 @@
 #include "gss/zstd.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -490,7 +491,9 @@ namespace gss::zstd
             return table.valid || damaged(error, "a table is missing");
         }
 
-        bool compressed_block(Frame &frame, const uint8_t *data, size_t size, History &history, std::vector<uint8_t> &literals, std::string &error)
+        /// `history` takes the output: History when unpacking, Compare when a block just made is checked.
+        template <class Output>
+        bool compressed_block(Frame &frame, const uint8_t *data, size_t size, Output &history, std::vector<uint8_t> &literals, std::string &error)
         {
             size_t used = 0;
             if (!read_literals(frame, data, size, literals, used, error)) { return false; }
@@ -691,22 +694,411 @@ namespace gss::zstd
     }
 
     // ---- writing -----------------------------------------------------------------------------------------------------
-    StoreWriter::StoreWriter(std::unique_ptr<FileWriter> target) : m_target(std::move(target)) {}
-
-    uint64_t StoreWriter::stored_size(uint64_t size)
+    // ---- writing ---------------------------------------------------------------------------------------------------------
+    namespace
     {
-        const uint64_t blocks = size == 0 ? 1 : (size + BLOCK_MAX - 1) / BLOCK_MAX;
-        return 6 + 3 * blocks + size;
-    }
+        constexpr size_t PACK_BLOCK = 60u * 1024, PACK_BACK = 64u * 1024;   // a block, and how much before it is kept to refer back to (inside the 128 KiB window)
+        constexpr size_t PACK_SEQUENCES = 8192;                             // at most this many matches in a block: bounds the memory
+        constexpr size_t MIN_MATCH = 4;
 
-    bool StoreWriter::put(const char *data, size_t size)
+        /// Bits written forwards, low bits first; read back from the end.
+        class BitWriter
+        {
+            public:
+                explicit BitWriter(std::vector<uint8_t> &out) : m_out(out) {}
+                void put(uint32_t value, int bits)
+                {
+                    m_word |= static_cast<uint64_t>(value & ((1ull << bits) - 1)) << m_count;
+                    m_count += bits;
+                    while (m_count >= 8) { m_out.push_back(static_cast<uint8_t>(m_word)); m_word >>= 8; m_count -= 8; }
+                }
+                void align() { if (m_count > 0) { m_out.push_back(static_cast<uint8_t>(m_word)); } m_word = 0; m_count = 0; }
+                void finish() { put(1, 1); align(); }   // the marker the reader starts from
+
+            private:
+                std::vector<uint8_t> &m_out;
+                uint64_t m_word{0};
+                int m_count{0};
+        };
+
+        /// An FSE table for writing, made from the one for reading: for each symbol its cells, in the order of the states they lead from.
+        struct FseWriter
+        {
+            Fse table;
+            std::vector<uint16_t> cells;
+            uint16_t first[256] = {}, count[256] = {};
+
+            bool make(const int16_t *norm, int symbols, int log)
+            {
+                if (!build_fse(table, norm, symbols, log)) { return false; }
+                uint16_t at = 0;
+                for (int s = 0; s < symbols; ++s) { first[s] = at; count[s] = static_cast<uint16_t>(norm[s] == -1 ? 1 : norm[s]); at = static_cast<uint16_t>(at + count[s]); }
+                cells.assign(table.cells.size(), 0);
+                uint16_t seen[256] = {};
+                for (size_t u = 0; u < table.cells.size(); ++u) { const uint8_t s = table.cells[u].symbol; cells[static_cast<size_t>(first[s] + seen[s]++)] = static_cast<uint16_t>(u); }
+                return true;
+            }
+            void make_rle(uint8_t symbol) { rle_fse(table, symbol); cells.assign(1, 0); first[symbol] = 0; count[symbol] = 1; }
+            /// The state the last symbol is read from (nothing follows it).
+            uint32_t start(int symbol) const { return cells[first[symbol]]; }
+            /// The state `symbol` is read from when `next` has to follow; writes the bits that lead there.
+            uint32_t step(int symbol, uint32_t next, BitWriter &bits) const
+            {
+                if (table.log == 0) { return 0; }
+                const uint32_t n = count[symbol], y = next + (1u << table.log);
+                int b = table.log - high_bit(n);
+                if ((y >> b) < n) { --b; }
+                bits.put(y & ((1u << b) - 1), b);
+                return cells[first[symbol] + (y >> b) - n];
+            }
+        };
+
+        /// Shares of a table of 1 << log cells for these counts: every symbol that occurs gets at least one. False if one symbol is all there is.
+        bool normalize(const uint32_t *counts, int symbols, uint32_t total, int log, int16_t *norm)
+        {
+            const int size = 1 << log;
+            int used = 0, sum = 0;
+            for (int s = 0; s < symbols; ++s)
+            {
+                norm[s] = 0;
+                if (!counts[s]) { continue; }
+                ++used;
+                norm[s] = static_cast<int16_t>(std::max<uint64_t>(1, (static_cast<uint64_t>(counts[s]) * static_cast<uint64_t>(size) + total / 2) / total));
+                sum += norm[s];
+            }
+            if (used < 2 || used > size) { return false; }
+            while (sum != size)   // the largest shares take the rounding
+            {
+                int best = 0;
+                for (int s = 1; s < symbols; ++s) { if (norm[s] > norm[best]) { best = s; } }
+                if (sum < size) { norm[best] = static_cast<int16_t>(norm[best] + size - sum); sum = size; }
+                else { const int take = std::min(sum - size, std::max(1, norm[best] / 4)); if (norm[best] - take < 1) { return false; } norm[best] = static_cast<int16_t>(norm[best] - take); sum -= take; }
+            }
+            return true;
+        }
+
+        void write_fse(const int16_t *norm, int symbols, int log, std::vector<uint8_t> &out)
+        {
+            BitWriter bits(out);
+            bits.put(static_cast<uint32_t>(log - 5), 4);
+            int remaining = (1 << log) + 1, threshold = 1 << log, width = log + 1;
+            for (int s = 0; s < symbols && remaining > 1;)
+            {
+                const int value = norm[s] + 1, max = (2 * threshold - 1) - remaining;
+                if (value < max) { bits.put(static_cast<uint32_t>(value), width - 1); }
+                else { bits.put(static_cast<uint32_t>(value < threshold ? value : value + max), width); }
+                remaining -= norm[s];
+                while (remaining < threshold && threshold > 1) { --width; threshold >>= 1; }
+                const bool zero = norm[s] == 0;
+                ++s;
+                if (zero)
+                {
+                    int run = 0;
+                    while (s < symbols && norm[s] == 0) { ++run; ++s; }
+                    for (; run >= 3; run -= 3) { bits.put(3, 2); }
+                    bits.put(static_cast<uint32_t>(run), 2);
+                }
+            }
+            bits.align();
+        }
+
+        double table_cost(const uint32_t *counts, const int16_t *norm, int symbols, int log)
+        {
+            double bits = 0;
+            for (int s = 0; s < symbols; ++s) { if (counts[s]) { if (norm[s] == 0) { return 1e18; } bits += counts[s] * (log - std::log2(norm[s] == -1 ? 1.0 : static_cast<double>(norm[s]))); } }
+            return bits;
+        }
+
+        // ---- literals ----
+        struct HuffmanCode { uint8_t bits[256] = {}; uint16_t code[256] = {}; uint8_t weight[256] = {}; int log{0}, last{0}; };
+
+        /// Code lengths of at most 11 bits. False if there are not two different bytes.
+        bool huffman_code(const std::vector<uint8_t> &literals, HuffmanCode &out)
+        {
+            uint32_t counts[256] = {};
+            for (const uint8_t b : literals) { ++counts[b]; }
+            struct Node { uint32_t count; int16_t left, right; };
+            for (;;)
+            {
+                std::vector<Node> nodes;
+                std::vector<std::pair<uint32_t, int>> heap;
+                int symbols = 0;
+                for (int s = 0; s < 256; ++s) { nodes.push_back({counts[s], -1, -1}); if (counts[s]) { heap.push_back({counts[s], s}); ++symbols; out.last = s; } }
+                if (symbols < 2) { return false; }
+                auto later = [](const std::pair<uint32_t, int> &a, const std::pair<uint32_t, int> &b) { return a > b; };
+                std::make_heap(heap.begin(), heap.end(), later);
+                auto take = [&]() { std::pop_heap(heap.begin(), heap.end(), later); const int n = heap.back().second; heap.pop_back(); return n; };
+                while (heap.size() > 1)
+                {
+                    const int a = take(), b = take();
+                    nodes.push_back({nodes[static_cast<size_t>(a)].count + nodes[static_cast<size_t>(b)].count, static_cast<int16_t>(a), static_cast<int16_t>(b)});
+                    heap.push_back({nodes.back().count, static_cast<int>(nodes.size()) - 1});
+                    std::push_heap(heap.begin(), heap.end(), later);
+                }
+                std::vector<uint8_t> depth(nodes.size(), 0);
+                int deepest = 0;
+                for (size_t n = nodes.size(); n-- > 256;)   // parents come after their children
+                {
+                    for (const int child : {nodes[n].left, nodes[n].right}) { depth[static_cast<size_t>(child)] = static_cast<uint8_t>(depth[n] + 1); deepest = std::max<int>(deepest, depth[n] + 1); }
+                }
+                if (deepest > 11) { for (uint32_t &c : counts) { if (c) { c = (c >> 1) | 1; } } continue; }   // flatter, and again
+                out.log = deepest;
+                for (size_t s = 0; s < 256; ++s) { out.bits[s] = counts[s] ? depth[s] : 0; out.weight[s] = counts[s] ? static_cast<uint8_t>(deepest + 1 - depth[s]) : 0; }
+                break;
+            }
+            uint32_t at = 0;
+            for (int w = 1; w <= out.log; ++w) { for (int s = 0; s < 256; ++s) { if (out.weight[s] == w) { out.code[s] = static_cast<uint16_t>(at >> (w - 1)); at += 1u << (w - 1); } } }
+            return true;
+        }
+
+        /// The description of the code: the weights of all symbols but the last, packed if that is shorter. False if it cannot be written.
+        bool write_weights(const HuffmanCode &code, std::vector<uint8_t> &out)
+        {
+            const int n = code.last;
+            std::vector<uint8_t> packed;
+            uint32_t counts[12] = {};
+            for (int i = 0; i < n; ++i) { ++counts[code.weight[i]]; }
+            int16_t norm[12];
+            const int log = n > 64 ? 6 : 5;
+            FseWriter fse;
+            if (n > 2 && normalize(counts, 12, static_cast<uint32_t>(n), log, norm) && fse.make(norm, 12, log))
+            {
+                write_fse(norm, 12, log, packed);
+                BitWriter bits(packed);
+                uint32_t state[2];
+                state[(n - 1) & 1] = fse.start(code.weight[n - 1]);
+                state[(n - 2) & 1] = fse.start(code.weight[n - 2]);
+                for (int i = n - 3; i >= 0; --i) { state[i & 1] = fse.step(code.weight[i], state[i & 1], bits); }
+                bits.put(state[1], log);
+                bits.put(state[0], log);
+                bits.finish();
+            }
+            const size_t plain = static_cast<size_t>(n + 1) / 2;
+            if (!packed.empty() && packed.size() < 128 && (n > 128 || packed.size() < plain))
+            {
+                out.push_back(static_cast<uint8_t>(packed.size()));
+                out.insert(out.end(), packed.begin(), packed.end());
+                return true;
+            }
+            if (n > 128) { return false; }
+            out.push_back(static_cast<uint8_t>(127 + n));
+            for (int i = 0; i < n; i += 2) { out.push_back(static_cast<uint8_t>((code.weight[i] << 4) | (i + 1 < n ? code.weight[i + 1] : 0))); }
+            return true;
+        }
+
+        void little_put(std::vector<uint8_t> &out, uint64_t v, size_t bytes) { for (size_t i = 0; i < bytes; ++i) { out.push_back(static_cast<uint8_t>(v >> (8 * i))); } }
+
+        void write_literals(const std::vector<uint8_t> &literals, std::vector<uint8_t> &out)
+        {
+            const size_t count = literals.size(), begin = out.size();
+            auto head = [&](uint64_t type) { if (count < 32) { little_put(out, type | (count << 3), 1); } else if (count < 4096) { little_put(out, type | (1 << 2) | (count << 4), 2); } else { little_put(out, type | (3 << 2) | (count << 4), 3); } };
+            if (count > 3 && std::all_of(literals.begin(), literals.end(), [&](uint8_t b) { return b == literals[0]; })) { head(1); out.push_back(literals[0]); return; }
+            HuffmanCode code;
+            if (count >= 64 && huffman_code(literals, code))
+            {
+                const bool four = count > 1023;
+                const size_t headSize = !four ? 3 : count < 16384 ? 4 : 5;
+                const int width = !four ? 10 : count < 16384 ? 14 : 18;
+                out.resize(begin + headSize);
+                if (write_weights(code, out))
+                {
+                    const size_t jump = out.size();
+                    if (four) { out.resize(out.size() + 6); }
+                    const size_t each = four ? (count + 3) / 4 : count;
+                    for (size_t part = 0; part < (four ? 4u : 1u); ++part)
+                    {
+                        const size_t from = part * each, to = four && part < 3 ? from + each : count, start = out.size();
+                        BitWriter bits(out);
+                        for (size_t i = to; i-- > from;) { bits.put(code.code[literals[i]], code.bits[literals[i]]); }
+                        bits.finish();
+                        if (four && part < 3) { const size_t n = out.size() - start; out[jump + 2 * part] = static_cast<uint8_t>(n); out[jump + 2 * part + 1] = static_cast<uint8_t>(n >> 8); }
+                    }
+                    const size_t packed = out.size() - begin - headSize;
+                    if (packed + headSize < count)
+                    {
+                        const uint64_t v = 2u | (static_cast<uint64_t>(!four ? 0 : width == 14 ? 2 : 3) << 2) | (static_cast<uint64_t>(count) << 4) | (static_cast<uint64_t>(packed) << (4 + width));
+                        for (size_t i = 0; i < headSize; ++i) { out[begin + i] = static_cast<uint8_t>(v >> (8 * i)); }
+                        return;
+                    }
+                }
+                out.resize(begin);
+            }
+            head(0);
+            out.insert(out.end(), literals.begin(), literals.end());
+        }
+
+        // ---- sequences ----
+        struct Sequence { uint16_t literals, match; uint32_t value; };   // value: the offset as it is written (1 to 3 a repeat, else the offset + 3)
+
+        int code_of(const uint32_t *base, int count, uint32_t v) { return static_cast<int>(std::upper_bound(base, base + count, v) - base) - 1; }
+
+        /// The table for one kind of code: the standard one, one made for this block, or a single symbol. Appends its description; returns the mode, -1 if there is none.
+        int choose_table(const uint32_t *counts, int symbols, uint32_t total, const int16_t *normal, int normalCount, int normalLog, int maxLog, FseWriter &writer, std::vector<uint8_t> &out)
+        {
+            int only = -1, used = 0;
+            for (int s = 0; s < symbols; ++s) { if (counts[s]) { ++used; only = s; } }
+            if (used == 1 && total > 2) { out.push_back(static_cast<uint8_t>(only)); writer.make_rle(static_cast<uint8_t>(only)); return 1; }
+            double standard = 0;
+            for (int s = normalCount; s < symbols; ++s) { if (counts[s]) { standard = 1e18; } }
+            standard += table_cost(counts, normal, normalCount, normalLog);
+            const int log = std::min(maxLog, std::max({5, high_bit(static_cast<uint32_t>(used)) + 1, high_bit(total) - 2}));
+            int16_t norm[64];
+            if (total >= 32 && normalize(counts, symbols, total, log, norm))
+            {
+                std::vector<uint8_t> description;
+                write_fse(norm, symbols, log, description);
+                if (static_cast<double>(description.size()) * 8 + table_cost(counts, norm, symbols, log) < standard && writer.make(norm, symbols, log)) { out.insert(out.end(), description.begin(), description.end()); return 2; }
+            }
+            return standard < 1e17 && writer.make(normal, normalCount, normalLog) ? 0 : -1;
+        }
+
+        bool write_sequences(const std::vector<Sequence> &sequences, std::vector<uint8_t> &out)
+        {
+            const size_t n = sequences.size();
+            if (n < 128) { out.push_back(static_cast<uint8_t>(n)); } else { out.push_back(static_cast<uint8_t>((n >> 8) + 128)); out.push_back(static_cast<uint8_t>(n)); }
+            if (n == 0) { return true; }
+            uint32_t ll[36] = {}, of[32] = {}, ml[53] = {};
+            for (const Sequence &q : sequences) { ++ll[code_of(LL_BASE, 36, q.literals)]; ++of[high_bit(q.value)]; ++ml[code_of(ML_BASE, 53, q.match)]; }
+            const size_t modes = out.size();
+            out.push_back(0);
+            FseWriter l, o, m;
+            const uint32_t total = static_cast<uint32_t>(n);
+            const int a = choose_table(ll, 36, total, LL_DEFAULT, 36, 6, 9, l, out), b = a < 0 ? -1 : choose_table(of, 32, total, OF_DEFAULT, 29, 5, 8, o, out), c = b < 0 ? -1 : choose_table(ml, 53, total, ML_DEFAULT, 53, 6, 9, m, out);
+            if (c < 0) { return false; }
+            out[modes] = static_cast<uint8_t>((a << 6) | (b << 4) | (c << 2));
+            BitWriter bits(out);
+            uint32_t ls = 0, os = 0, ms = 0;
+            for (size_t i = n; i-- > 0;)   // the reader starts at the end, so everything goes in backwards
+            {
+                const Sequence &q = sequences[i];
+                const int lc = code_of(LL_BASE, 36, q.literals), oc = high_bit(q.value), mc = code_of(ML_BASE, 53, q.match);
+                if (i + 1 == n) { ls = l.start(lc); os = o.start(oc); ms = m.start(mc); }
+                else { os = o.step(oc, os, bits); ms = m.step(mc, ms, bits); ls = l.step(lc, ls, bits); }
+                bits.put(q.literals - LL_BASE[lc], LL_BITS[lc]);
+                bits.put(q.match - ML_BASE[mc], ML_BITS[mc]);
+                bits.put(q.value - (1u << oc), oc);
+            }
+            bits.put(ms, m.table.log); bits.put(os, o.table.log); bits.put(ls, l.table.log);
+            bits.finish();
+            return true;
+        }
+
+        /// Takes the place of History when a block just made is unpacked again: nothing is kept, everything is compared with what went in.
+        struct Compare
+        {
+            const char *base;       // what is kept of the input, the block at `at`
+            size_t at, end;
+            bool same{true};
+            void append(const char *data, size_t size) { if (!same || size > end - at || std::memcmp(base + at, data, size) != 0) { same = false; return; } at += size; }
+            bool match(uint64_t offset, size_t length, std::string &)
+            {
+                if (!same || offset == 0 || offset > at || length > end - at) { return same = false; }
+                for (size_t i = 0; i < length; ++i) { if (base[at + i - offset] != base[at + i]) { return same = false; } }
+                at += length;
+                return true;
+            }
+        };
+    } // namespace
+
+    struct PackWriter::Packer
+    {
+        std::string buffer;              // what may be referred back to, then the block being filled
+        size_t begin{0};                 // where that block starts in it
+        uint64_t dropped{0};             // how much was before `buffer`
+        std::vector<uint32_t> table;     // where four bytes were last seen (position in the whole input + 1)
+        int bits{0};
+        uint32_t rep[3]{1, 4, 8};
+        std::vector<Sequence> sequences;
+        std::vector<uint8_t> literals, body;
+        Frame check;
+
+        size_t pending() const { return buffer.size() - begin; }
+
+        void find()
+        {
+            sequences.clear(); literals.clear();
+            const char *d = buffer.data();
+            const size_t end = buffer.size();
+            auto word = [&](size_t i) { uint32_t v; std::memcpy(&v, d + i, 4); return v; };
+            auto slot = [&](size_t i) -> uint32_t & { return table[(word(i) * 2654435761u) >> (32 - bits)]; };
+            auto length = [&](size_t a, size_t b) { size_t n = 0; while (b + n < end && d[a + n] == d[b + n]) { ++n; } return n; };
+            auto look = [&](size_t i, size_t &from)   // the longest match for what is at i, and i is remembered
+            {
+                uint32_t &s = slot(i);
+                size_t best = 0;
+                if (s > dropped) { const size_t c = static_cast<size_t>(s - 1 - dropped); if (c < i && word(c) == word(i)) { best = length(c, i); from = c; } }
+                s = static_cast<uint32_t>(dropped + i + 1);
+                if (rep[0] <= i && word(i - rep[0]) == word(i)) { const size_t n = length(i - rep[0], i); if (n + 1 >= best) { best = n; from = i - rep[0]; } }
+                return best;
+            };
+            size_t i = begin, done = begin;
+            while (i + 8 <= end && sequences.size() < PACK_SEQUENCES)
+            {
+                size_t from = 0, n = look(i, from);
+                if (n < MIN_MATCH) { i += 1 + ((i - done) >> 8); continue; }   // faster through what does not compress
+                if (i + 9 <= end) { size_t other = 0; const size_t next = look(i + 1, other); if (next > n + 1) { ++i; n = next; from = other; } }
+                while (i > done && from > 0 && d[i - 1] == d[from - 1]) { --i; --from; ++n; }
+                const size_t lit = i - done;
+                const uint32_t offset = static_cast<uint32_t>(i - from);
+                uint32_t value = offset + 3;
+                // The three last offsets have short names; right after another match they stand for others (the first would only have made that match longer).
+                if (lit > 0)
+                {
+                    if (offset == rep[0]) { value = 1; }
+                    else if (offset == rep[1]) { value = 2; std::swap(rep[0], rep[1]); }
+                    else { if (offset == rep[2]) { value = 3; } rep[2] = rep[1]; rep[1] = rep[0]; rep[0] = offset; }
+                }
+                else if (offset == rep[1]) { value = 1; std::swap(rep[0], rep[1]); }
+                else { if (offset == rep[2]) { value = 2; } rep[2] = rep[1]; rep[1] = rep[0]; rep[0] = offset; }
+                literals.insert(literals.end(), d + done, d + i);
+                sequences.push_back({static_cast<uint16_t>(lit), static_cast<uint16_t>(n), value});
+                const size_t stop = i + n;
+                for (size_t k = i + 2; k < stop && k + 4 <= end; k += 7) { slot(k) = static_cast<uint32_t>(dropped + k + 1); }
+                i = done = stop;
+            }
+            literals.insert(literals.end(), d + done, d + end);
+        }
+
+        /// The block's contents compressed into `body`; false if it is better sent as it is.
+        bool pack()
+        {
+            body.clear();
+            if (pending() < 16 || dropped + buffer.size() > 0xFFFF0000ull) { return false; }
+            if (table.empty()) { bits = pending() < PACK_BLOCK ? std::max(8, std::min(14, high_bit(static_cast<uint32_t>(pending())))) : 14; table.assign(1u << bits, 0); }
+            const uint32_t before[3] = {rep[0], rep[1], rep[2]};
+            find();
+            write_literals(literals, body);
+            bool good = write_sequences(sequences, body) && body.size() < pending();
+            if (good)
+            {
+                Compare compare{buffer.data(), begin, buffer.size()};
+                std::string error;
+                good = compressed_block(check, body.data(), body.size(), compare, literals, error) && compare.same && compare.at == buffer.size();
+            }
+            // A block sent as it is leaves the reader's three last offsets alone.
+            if (!good) { for (int k = 0; k < 3; ++k) { rep[k] = before[k]; } }
+            for (int k = 0; k < 3; ++k) { check.rep[k] = rep[k]; }
+            return good;
+        }
+
+        void next()
+        {
+            begin = buffer.size();
+            if (begin > PACK_BACK) { const size_t cut = begin - PACK_BACK; buffer.erase(0, cut); dropped += cut; begin -= cut; }
+        }
+    };
+
+    PackWriter::PackWriter(std::unique_ptr<FileWriter> target) : m_target(std::move(target)), m_packer(std::make_unique<Packer>()) {}
+    PackWriter::~PackWriter() = default;
+
+    bool PackWriter::put(const char *data, size_t size)
     {
         if (!m_ok || (size && !m_target->write(data, size))) { m_ok = false; return false; }
         m_stored += size;
         return true;
     }
 
-    bool StoreWriter::block(bool last)
+    bool PackWriter::block(bool last)
     {
         if (!m_started)
         {
@@ -715,32 +1107,38 @@ namespace gss::zstd
             if (!put(header, sizeof(header))) { return false; }
             m_started = true;
         }
-        const size_t n = std::min(m_pending.size(), BLOCK_MAX);
-        const uint32_t v = static_cast<uint32_t>(n << 3) | (last ? 1u : 0u);
+        Packer &p = *m_packer;
+        const size_t n = p.pending();
+        const char *data = p.buffer.data() + p.begin;
+        const bool one = n > 3 && std::memcmp(data, data + 1, n - 1) == 0;   // the same byte all through
+        const bool packed = !one && p.pack();
+        const size_t size = packed ? p.body.size() : n;
+        const uint32_t v = static_cast<uint32_t>(size << 3) | (one ? 2u : packed ? 4u : 0u) | (last ? 1u : 0u);
         const char head[3] = {static_cast<char>(v & 255), static_cast<char>((v >> 8) & 255), static_cast<char>((v >> 16) & 255)};
-        if (!put(head, 3) || !put(m_pending.data(), n)) { return false; }
-        m_pending.erase(0, n);
+        if (!put(head, 3) || !(packed ? put(reinterpret_cast<const char *>(p.body.data()), size) : put(data, one ? 1 : n))) { return false; }
+        p.next();
         return true;
     }
 
-    bool StoreWriter::write(const char *data, size_t size)
+    bool PackWriter::write(const char *data, size_t size)
     {
         while (size && m_ok)
         {
             // A full block goes out only once more is known to follow: the last one has to say it is the last.
-            if (m_pending.size() == BLOCK_MAX && !block(false)) { return false; }
-            const size_t n = std::min(size, BLOCK_MAX - m_pending.size());
-            m_pending.append(data, n);
+            if (m_packer->pending() == PACK_BLOCK && !block(false)) { return false; }
+            const size_t n = std::min(size, PACK_BLOCK - m_packer->pending());
+            m_packer->buffer.append(data, n);
             data += n; size -= n;
         }
         return m_ok;
     }
 
-    bool StoreWriter::commit()
+    bool PackWriter::commit()
     {
         if (!m_ok || !block(true)) { m_target->abort(); return false; }
+        m_packer.reset();
         return m_target->commit();
     }
 
-    void StoreWriter::abort() { m_target->abort(); }
+    void PackWriter::abort() { m_target->abort(); }
 } // namespace gss::zstd

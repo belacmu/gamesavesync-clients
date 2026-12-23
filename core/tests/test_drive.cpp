@@ -422,7 +422,7 @@ void test_drive_streaming()
         {
             std::string out = "<SaveGame><dayOfMonth>" + std::to_string(day) + "</dayOfMonth>";
             unsigned x = static_cast<unsigned>(day) * 2654435761u + 17;
-            while (out.size() < 3400 * 1024) { x = x * 1103515245u + 12345u; out += "<Item><name>Parsnip</name><stack>" + std::to_string((x >> 16) % 50) + "</stack></Item>\n"; }
+            while (out.size() < 3400 * 1024) { x = x * 1103515245u + 12345u; out += "<Item><name>Parsnip</name><stack>" + std::to_string((x >> 16) % 50) + "</stack><id>"; for (int i = 0; i < 60; ++i) { x = x * 1103515245u + 12345u; out += static_cast<char>('0' + (x >> 16) % 64); } out += "</id></Item>\n"; }   // hard to compress, so what goes up is big too
             return out + "</SaveGame>";
         };
         ZlibCodec codec;
