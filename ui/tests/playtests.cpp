@@ -8,6 +8,8 @@
 #include "../src/carryover_ui.hpp"
 #include "../src/shared_games.hpp"
 #include "../src/steam_search.hpp"
+#include "../src/grid_art.hpp"
+#include "../src/covers.hpp"
 #include "../src/chrome.hpp"
 #include "../src/gamedb_ui.hpp"
 #include "../src/covers.hpp"
@@ -2274,6 +2276,117 @@ int main()
         a.press(Key::Alt2); a.pump([&]() { return cloud_save(cloud) == "after the unlink"; }, 10000); a.wait(300);
         check(cloud_save(cloud) == "after the unlink" && in_library("storeAppId").empty() && steam_here().empty(), "and it stays unlinked with the next sync");
         a.kill();                                                  // before the store it asks goes
+    }
+
+    // ---- covers: chosen from SteamGridDB on one device, shown on the other, through the shared library and the cloud's covers/ folder ----
+    if (part())
+    {
+        const std::string png(reinterpret_cast<const char *>(kPng60x90), kPng60x90_len), jpg(reinterpret_cast<const char *>(kJpg120x56), kJpg120x56_len);
+        struct GridHttp : gss::Http
+        {
+            std::string png, last, key;
+            int status{200};
+            gss::HttpResponse perform(const gss::HttpRequest &request) override
+            {
+                gss::HttpResponse out;
+                out.status = 404;
+                auto has = [&](const char *part) { return request.url.find(part) != std::string::npos; };
+                if (has("www.steamgriddb.com/api/v2/"))
+                {
+                    last = request.url; key.clear();
+                    for (const auto &[name, value] : request.headers) { if (name == "Authorization") { key = value; } }
+                    if (key != "Bearer good") { out.status = 401; out.body = R"({"success":false,"errors":["Invalid key format"]})"; return out; }
+                    out.status = status;
+                    if (has("/search/")) { out.body = R"({"success":true,"data":[{"id":9,"name":"Zoo","release_date":1191999600},{"id":10,"name":"Zoo 2"},{"id":0,"name":"broken"}]})"; }
+                    else { out.body = R"({"success":true,"data":[{"id":1,"url":"https://cdn2.steamgriddb.com/grid/one.png","thumb":"https://cdn2.steamgriddb.com/thumb/one.jpg"},{"id":2,"url":"https://evil.example/grid/two.png"},{"id":3,"url":"https://cdn2.steamgriddb.com/grid/three.png","thumb":"http://cdn2.steamgriddb.com/t.jpg"}]})"; }
+                }
+                else if (has("cdn2.steamgriddb.com/")) { out.status = 200; out.body = png; }
+                return out;
+            }
+        } http;
+        http.png = png;
+        std::string error; std::vector<GridGame> games; std::vector<GridImage> images;
+        check(!grid_test_key(http, "bad", error) && error == "SteamGridDB rejected the API key", "a wrong key is told: " + error);
+        check(!grid_test_key(http, "", error) && error.find("add your SteamGridDB") == 0, "no key: " + error);
+        check(grid_test_key(http, "good", error), "a good key works");
+        check(grid_search(http, "good", "Zoo & Co/..", games, error) && games.size() == 2 && games[0].year == 2007 && games[1].year == 0, "games by name");
+        check(http.last.find("/autocomplete/Zoo%20%26%20Co%2F%2E%2E") != std::string::npos, "the name is written safely into the address: " + http.last);
+        check(grid_covers(http, "good", 9, "", images, error) && images.size() == 2 && images[1].id == 3 && images[1].thumb.empty(), "only pictures from its own servers");
+        check(!grid_covers(http, "good", 0, "12/../x", images, error), "a Steam id is digits");
+        http.status = 404; check(grid_covers(http, "good", 9, "", images, error) && images.empty(), "none is not an error");
+        http.status = 500; check(!grid_covers(http, "good", 9, "", images, error) && error.find("500") != std::string::npos, "a site that is down says so");
+        http.status = 200;
+        for (const char *bad : {"http://cdn2.steamgriddb.com/a.png", "https://steamgriddb.com.evil.example/a", "https://a@steamgriddb.com/", "https://evilsteamgriddb.com/a", "https://evil.example\\.steamgriddb.com/a"}) { check(!grid_image_url(bad), std::string("not fetched: ") + bad); }
+        check(grid_image_url("https://CDN2.SteamGridDB.com/a.png") && grid_image_url("https://steamgriddb.com/a"), "its own servers are");
+
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; }); a.running = false; a.pump([&]() { return !a.marker(); }, 10000); a.wait(500);
+        a.kill(); a.plat.http = &http; a.start(); a.settle();
+        a.app->model().config.set("steamgriddb_key", "good"); a.app->model().save_config();
+        const std::string libraryId = carryover_library_id(a.app->model(), "insaniquarium"), file = libraryId + ".png";
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.press(Key::Accept); a.wait(400);
+        a.press(Key::Down); a.press(Key::Right); a.press(Key::Right); a.press(Key::Accept); a.wait(300);   // Edit
+        a.press(Key::Down); a.press(Key::Down); a.press(Key::Accept); a.wait(200);                         // Cover
+        check(a.app->screen_title() == "Cover", "(setup) the cover's choices: " + a.app->screen_title());
+        a.press(Key::Down); a.press(Key::Accept);                                                          // Find cover...
+        a.pump([&]() { return a.app->screen_title() == "Find artwork on SteamGridDB" && !a.app->busy(); }, 3000); a.wait(600);
+        const bool byName = http.last.find("/search/") != std::string::npos;
+        if (byName) { a.press(Key::Accept); a.pump([&]() { return http.last.find("/grids/") != std::string::npos && !a.app->busy(); }, 3000); a.wait(600); }
+        check(http.last.find("/grids/") != std::string::npos && http.last.find("webp") == std::string::npos, "covers are asked for, in forms we can show: " + http.last);
+        a.press(Key::Right); a.press(Key::Accept);
+        std::string got, text;
+        a.pump([&]() { return a.app->screen_title().compare(0, 5, "Edit ") == 0; }, 4000); a.wait(300);
+        check(a.disk.read("/data", "covers/" + file, got) && got == png, "the picture is kept on the device");
+        check(cloud.read("/cloud", "covers/" + file, got) && got == png, "and in the cloud's covers folder");
+        check(cloud.read("/cloud", "library.json", text) && text.find("\"cover\"") != std::string::npos && text.find(file) != std::string::npos, "and the shared library names it");
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.wait(800);
+        check(a.app->model().covers["insaniquarium"].chosen && a.app->model().covers["insaniquarium"].image, "the library shows the chosen one");
+
+        // another device: the game is only in the shared library there, with its cover
+        clock.time += 60;
+        Device b(cloud, clock, "Deck", "dev-b");
+        b.app->model().config.set("share_covers", false); b.app->model().save_config();
+        b.settle(); b.wait(1500);
+        check(!b.disk.read("/data", "covers/" + file, got), "with covers kept to the device nothing is downloaded");
+        b.app->model().config.set("share_covers", true); b.app->model().save_config(); b.app->model().shared_wanted = true;
+        b.pump([&]() { return b.disk.read("/data", "covers/" + file, got); }, 6000); b.wait(800);
+        check(got == png, "the other device downloads it");
+        const std::string shown = b.app->model().find("insaniquarium") && b.app->model().find("insaniquarium")->added ? "insaniquarium" : "shared:" + libraryId;
+        b.pump([&]() { return b.app->model().covers[shown].chosen; }, 4000);
+        check(b.app->model().covers[shown].chosen, "and shows it for " + shown);
+
+        // replaced there by a picture of another kind
+        std::string name;
+        clock.time += 60;
+        check(!choose_cover(b.app->model(), "insaniquarium", libraryId, "RIFF....WEBPVP8 not a picture we read", name, error) && !error.empty(), "what cannot be shown is refused: " + error);
+        check(choose_cover(b.app->model(), "insaniquarium", libraryId, jpg, name, error) && name == libraryId + ".jpg", "a JPEG gets its own name " + name);
+        cover_was_chosen(b.app->model(), "insaniquarium", libraryId, name);
+        check(!b.disk.read("/data", "covers/" + file, got) && b.disk.read("/data", "covers/" + name, got), "the old file goes from the device");
+        a.app->model().shared_wanted = true;
+        a.pump([&]() { return a.disk.read("/data", "covers/" + name, got); }, 6000); a.wait(500);
+        check(got == jpg, "the first device follows");
+
+        // a missing copy in the cloud is put back; nothing is copied twice
+        cloud.remove("/cloud", "covers/" + name);
+        a.app->model().shared_wanted = true;
+        a.pump([&]() { std::string t; return cloud.read("/cloud", "covers/" + name, t); }, 6000);
+        check(cloud.read("/cloud", "covers/" + name, got) && got == jpg, "a cover the cloud lacks is uploaded");
+        a.wait(500);
+        const int64_t stamp = cloud.mtimes["/cloud/covers/" + name], mine = a.disk.mtimes["/data/covers/" + name];
+        a.app->model().shared_wanted = true; a.wait(1500);
+        check(cloud.mtimes["/cloud/covers/" + name] == stamp && a.disk.mtimes["/data/covers/" + name] == mine, "and then left alone");
+
+        // deleted for good: the picture goes with the game
+        check(carryover_trash_game(a.app->model(), libraryId, error) && cloud.read("/cloud", "covers/" + name, got), "in the trash it keeps its cover");
+        check(carryover_delete_game_forever(a.app->model(), libraryId, false, error) && !cloud.read("/cloud", "covers/" + name, got) && !a.disk.read("/data", "covers/" + name, got), "for good, it is gone here and in the cloud: " + error);
+
+        // a game that is not in the shared library: the cover is this device's
+        check(choose_cover(a.app->model(), "some/game", "", png, name, error) && a.disk.read("/data", "covers/" + name, got), "without a library the cover is kept here: " + name);
+        a.kill(); b.kill();
     }
 
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----

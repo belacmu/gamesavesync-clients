@@ -20,6 +20,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/akfaiz/carryover/internal/cloudsync/cloud"
 	"github.com/akfaiz/carryover/internal/library"
 )
 
@@ -377,5 +378,64 @@ func TestLibraryMergeInteropWithGSS(t *testing.T) {
 		got, err := json.MarshalIndent(ours.Catalog(), "", " ")
 		require.NoError(t, err)
 		require.Equal(t, string(want), string(got), "seed %d", seed)
+	}
+}
+
+// The pictures to upload and to download: Carryover's imageFiles and coverDelta against ours, over folders that differ at random.
+func TestCoverDeltaInteropWithGSS(t *testing.T) {
+	bin := os.Getenv("GSS_INTEROP_BIN")
+	if bin == "" {
+		t.Skip("set GSS_INTEROP_BIN to the interop_driver binary")
+	}
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for seed := int64(0); seed < 60; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		dir := t.TempDir()
+		local, remote := filepath.Join(dir, "local"), filepath.Join(dir, "cloud", "covers")
+		require.NoError(t, os.MkdirAll(local, 0o755))
+		require.NoError(t, os.MkdirAll(remote, 0o755))
+		names := []string{"a.png", "a_hero.jpg", "b.png", "c.webp", "d.png", "gone.png", "../out.png", "x/y.png"}
+		cat := library.Catalog{Version: 2}
+		for i, n := range names {
+			g := library.Game{ID: string(rune('a' + i)), Name: n, Deleted: n == "gone.png"}
+			if r.Intn(3) == 0 {
+				g.Art = map[string]string{"hero": n}
+			} else {
+				g.Cover = n
+			}
+			cat.Games = append(cat.Games, g)
+			for _, d := range []string{local, remote} {
+				if strings.Contains(n, "/") || r.Intn(3) == 0 {
+					continue
+				}
+				p := filepath.Join(d, n)
+				require.NoError(t, os.WriteFile(p, make([]byte, 1+r.Intn(3)), 0o644))
+				at := base.Add(time.Duration(r.Intn(3)) * time.Hour)
+				require.NoError(t, os.Chtimes(p, at, at))
+			}
+		}
+		b, err := json.Marshal(cat)
+		require.NoError(t, err)
+		file := filepath.Join(dir, "library.json")
+		require.NoError(t, os.WriteFile(file, b, 0o644))
+		listed := map[string]cloud.FileStat{}
+		entries, err := os.ReadDir(remote)
+		require.NoError(t, err)
+		for _, e := range entries {
+			fi, err := e.Info()
+			require.NoError(t, err)
+			listed[e.Name()] = cloud.FileStat{Size: fi.Size(), ModTime: fi.ModTime()}
+		}
+		up, down, _, _ := coverDelta(imageFiles(cat.Games), local, listed)
+		want := ""
+		for _, n := range up {
+			want += "up " + n + "\n"
+		}
+		for _, n := range down {
+			want += "down " + n + "\n"
+		}
+		out, err := exec.Command(bin, "cover-delta", file, local, filepath.Join(dir, "cloud")).Output()
+		require.NoError(t, err)
+		require.Equal(t, want, string(out), "seed %d", seed)
 	}
 }

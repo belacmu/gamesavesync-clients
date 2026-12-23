@@ -60,6 +60,7 @@ namespace gss::carryover
         std::string id;
         std::string name;
         std::string store_app_id;
+        std::string cover;                    // the picture's file name in the cloud's covers/ folder, "" if none was chosen
         bool deleted{};
         std::vector<SlotInfo> slots;          // the game's own (native) save slots
         std::vector<ProfileInfo> profiles;    // one per emulator
@@ -216,6 +217,10 @@ namespace gss::carryover
             bool restore_game(const std::string &gameId, const std::string &now, std::string &error);
             /// Links the game to a Steam app ("" unlinks it). False without an error if it is linked that way already.
             bool link_store(const std::string &gameId, const std::string &storeAppId, const std::string &now, std::string &error);
+            /// Names the file in the cloud's covers/ folder that is the game's picture. False without an error if it is that one already.
+            bool set_cover(const std::string &gameId, const std::string &file, const std::string &now, std::string &error);
+            /// The picture files (covers and Steam artwork) the games name, in order; those in the trash too with `trashed`. Names that are not plain file names are left out.
+            std::vector<std::string> images(bool trashed) const;
             /// Takes in another copy of the library, as Carryover's MergeCatalog does: of each game, emulator and device record the newer one counts, and of a game's
             /// settings per device the newer of each. False if the other one is from a newer Carryover.
             bool merge(const Library &other, std::string &error);
@@ -312,6 +317,15 @@ namespace gss::carryover
 
     /// Registers a game for this device in the cloud's library.json (found or created) and says which cloud folder, slot and filters to use.
     bool bind_game(Cloud &cloud, const BindRequest &request, Registration &out, std::string &error);
+
+    /// The cloud folder the games' pictures are in, by the names the library gives.
+    constexpr const char *COVERS_DIR = "covers";
+    /// Whether a picture's name from the library is a plain file name (the library comes from the cloud).
+    bool plain_file_name(const std::string &name);
+    struct ImageStat { uint64_t size{}; double mtime{}; };
+    /// Which pictures to upload and which to download, as Carryover's coverDelta: one that is missing on a side is copied there; when the two differ in size the newer counts.
+    void cover_delta(const std::vector<std::string> &names, const std::map<std::string, ImageStat> &local, const std::map<std::string, ImageStat> &cloud,
+                     std::vector<std::string> &up, std::vector<std::string> &down);
 
     /// A folder name that is safe to address as games/<key>.
     bool valid_save_key(const std::string &key);

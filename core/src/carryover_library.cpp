@@ -73,6 +73,7 @@ namespace gss::carryover
             game.id           = node.get("id").str();
             game.name         = node.get("name").str();
             game.store_app_id = node.get("storeAppId").str();
+            game.cover        = node.get("cover").str();
             game.deleted      = node.get("deleted").boolean(false);
             game.slots        = slots_of(node.get("slots"));
             for (const Json &item : node.get("emulators").items())
@@ -744,6 +745,49 @@ namespace gss::carryover
         if (storeAppId.empty()) { node->remove("storeAppId"); } else { node->set("storeAppId", storeAppId); }
         node->set("updatedAt", now);
         return true;
+    }
+
+    bool Library::set_cover(const std::string &gameId, const std::string &file, const std::string &now, std::string &error)
+    {
+        Json *node = game_node(gameId);
+        if (!node) { error = "the game is not in the library"; return false; }
+        if (!file.empty() && !plain_file_name(file)) { error = "\"" + file + "\" is not a usable file name"; return false; }
+        if (node->get("cover").str() == file) { return false; }
+        if (file.empty()) { node->remove("cover"); } else { node->set("cover", file); }
+        node->set("updatedAt", now);
+        return true;
+    }
+
+    std::vector<std::string> Library::images(bool trashed) const
+    {
+        std::set<std::string> names;
+        auto take = [&](const std::string &name) { if (plain_file_name(name)) { names.insert(name); } };
+        for (const Json &node : m_doc.get("games").items())
+        {
+            if (!trashed && node.get("deleted").boolean(false)) { continue; }
+            take(node.get("cover").str());
+            for (const auto &[kind, file] : node.get("art").members()) { (void)kind; take(file.str()); }
+        }
+        return {names.begin(), names.end()};
+    }
+
+    bool plain_file_name(const std::string &name)
+    {
+        return !name.empty() && name != "." && name != ".." && name.find_first_of("/\\:") == std::string::npos && name.find('\0') == std::string::npos;
+    }
+
+    void cover_delta(const std::vector<std::string> &names, const std::map<std::string, ImageStat> &local, const std::map<std::string, ImageStat> &cloud,
+                     std::vector<std::string> &up, std::vector<std::string> &down)
+    {
+        up.clear(); down.clear();
+        for (const std::string &name : names)
+        {
+            const auto here = local.find(name), there = cloud.find(name);
+            if (here == local.end() && there == cloud.end()) { continue; }
+            if (there == cloud.end()) { up.push_back(name); }
+            else if (here == local.end()) { down.push_back(name); }
+            else if (here->second.size != there->second.size) { (here->second.mtime > there->second.mtime ? up : down).push_back(name); }
+        }
     }
 
     bool Library::merge(const Library &other, std::string &error)

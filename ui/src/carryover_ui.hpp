@@ -43,6 +43,9 @@ namespace gssui
     /// Links a game to a Steam app here and in the shared library, and gives it the store's name ("" for either: unlink, keep the name).
     bool carryover_link_steam(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &appId, const std::string &name, std::string &error);
 
+    /// Names the file in the cloud's covers/ folder that is the game's picture, for every device (see covers.hpp).
+    bool carryover_set_cover(Model &model, const std::string &libraryId, const std::string &file, std::string &error);
+
     /// A game from the shared library that this device has not set up yet: the same list Carryover shows other devices as "needs setup". One row per way the game is kept
     /// (the game itself, shared with the PC; and one per emulator it has a profile for).
     struct LibraryChoice
@@ -53,7 +56,7 @@ namespace gssui
         std::vector<std::string> include, exclude;  // the slot's filters, as whoever set the game up chose them
     };
     /// The games in the shared library this device has not set up (and has not just picked), by name. False, with the reason, if the library cannot be read. Safe on a worker.
-    bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error);
+    bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error, gss::carryover::Library *read = nullptr);
     /// The recipe to add for a library game: a recipe already here that covers the game (found by store id or name) is used, so its conversions and launch settings come
     /// along; else one is made on the spot (suggested save folders from the game database, the filters the library has). Remembers the link, so the first sync joins exactly
     /// this game: no matching by store id or name. Returns the recipe id, or "" with the reason.

@@ -1,4 +1,5 @@
 #include "carryover_ui.hpp"
+#include "covers.hpp"
 #include "nav.hpp"
 #include "updater.hpp"
 
@@ -425,6 +426,8 @@ namespace gssui
                         if (carryover_enabled(ctx.model) && ctx.model.keep() <= 0) { out.push_back({"Copies of saves kept on this device", std::to_string(ctx.model.safety_copies()), true, [](Ctx &c) { step_safety(c, 1); }, [](Ctx &c, int d) { step_safety(c, d); }}); }
                         out.push_back({"Share saves with Carryover", carryover_enabled(ctx.model) ? "on" : "off", true, [](Ctx &c) { open_carryover(c); }, nullptr});
                         if (carryover_enabled(ctx.model)) { out.push_back({"Library sharing", ctx.model.share_library() ? "on" : "off", true, [](Ctx &c) { open_library_sharing(c); }, nullptr}); }
+                        if (carryover_enabled(ctx.model) && ctx.model.share_library()) { out.push_back({"Upload cover art", ctx.model.share_covers() ? "on" : "off", true, [](Ctx &c) { open_cover_sharing(c); }, nullptr}); }
+                        if (ctx.model.plat.http) { out.push_back({"SteamGridDB API key", ctx.model.grid_key().empty() ? "not set" : "set", true, [](Ctx &c) { open_grid_key(c, nullptr); }, nullptr}); }
                         out.push_back({"Files are kept in", short_path(ctx.model.plat.data_dir, 44), false, nullptr, nullptr});
                         out.push_back({"View the log", "", true, [](Ctx &c) { c.nav.push(make_log()); }, nullptr});
                         out.push_back({"Run a self-check", "", true, [](Ctx &c)
@@ -568,6 +571,19 @@ namespace gssui
                             c1.model.save_config();
                             c1.model.shared_wanted = true;
                             c1.model.revision++;
+                            c1.model.dirty = true;
+                        }));
+                }
+
+                static void open_cover_sharing(Ctx &c)
+                {
+                    c.nav.push(make_choice_list("Upload cover art",
+                        "Covers always stay on this device. When this is on they are also uploaded to the cloud, so every device shows the same images; when off, this device neither uploads nor downloads them.",
+                        {"On", "Off"}, c.model.share_covers() ? 0 : 1, [](Ctx &c1, int index)
+                        {
+                            c1.model.config.set("share_covers", index == 0);
+                            c1.model.save_config();
+                            c1.model.shared_wanted = true;
                             c1.model.dirty = true;
                         }));
                 }

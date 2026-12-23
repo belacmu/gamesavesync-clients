@@ -152,6 +152,11 @@ namespace gss
             {
                 Json item = Json::object();
                 item.set("id", kids[i]->id).set("name", kids[i]->name).set("mimeType", kids[i]->mime);
+                if (query.at("fields").find("size,modifiedTime") != std::string::npos)
+                {
+                    char when[40]; std::snprintf(when, sizeof when, "2026-01-01T%02d:%02d:%02d.000Z", kids[i]->created / 3600 % 24, kids[i]->created / 60 % 60, kids[i]->created % 60);
+                    item.set("size", std::to_string(kids[i]->data.size())).set("modifiedTime", when);
+                }
                 list.push(item);
             }
             out.set("files", list);

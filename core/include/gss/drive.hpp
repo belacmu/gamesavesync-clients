@@ -88,6 +88,8 @@ namespace gss
                 std::string id;
                 std::string name;
                 bool is_dir{};
+                uint64_t size{};
+                double mtime{};
             };
 
             std::vector<std::string> root_parts() const;

@@ -11,7 +11,7 @@ PIN="44597c5"                                  # the commit UPSTREAM.md says we 
 PIN_VERSION="0.8.2"                            # the release that commit belongs to (the changelog is read from the next section up)
 DIR="${UPSTREAM_DIR:-$HOME/.cache/carryover-upstream}"
 REF="${UPSTREAM_REF:-origin/main}"
-PATHS="internal/cloudsync internal/library internal/app/appdir internal/core/profile.go internal/core/session.go internal/launcher internal/saves/ludusavi docs/architecture.md docs/how-it-works.md"
+PATHS="internal/cloudsync internal/library internal/app/appdir internal/core/profile.go internal/core/session.go internal/core/covers.go internal/stores/steamgrid internal/launcher internal/saves/ludusavi docs/architecture.md docs/how-it-works.md"
 
 if [ ! -d "$DIR/.git" ]; then
   [ "${UPSTREAM_FETCH:-1}" = 0 ] && { echo "no upstream checkout at $DIR and UPSTREAM_FETCH=0"; exit 1; }
@@ -57,7 +57,7 @@ status=0
 # Four packages, at the same time; each one's output is printed whole, in order.
 ( cd "$WORK/src" || exit 1
   go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestDifferentialDeleteCloudWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS|TestMultiSlotInteropWithGSS' > "$WORK/go0.log" 2>&1 & p0=$!
-  go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLibraryMergeInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' > "$WORK/go1.log" 2>&1 & p1=$!
+  go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLibraryMergeInteropWithGSS|TestCoverDeltaInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' > "$WORK/go1.log" 2>&1 & p1=$!
   go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS > "$WORK/go2.log" 2>&1 & p2=$!
   go test -count=1 . -run TestCLIInteropWithGSS > "$WORK/go3.log" 2>&1 & p3=$!
   bad=0

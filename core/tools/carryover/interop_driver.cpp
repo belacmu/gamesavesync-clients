@@ -46,6 +46,26 @@ int main(int argc, char **argv)
         std::fputs(mine.dump().c_str(), stdout);
         return 0;
     }
+    if (argc == 5 && std::strcmp(argv[1], "cover-delta") == 0)   // <library> <local folder> <cloud folder>: "up <name>" and "down <name>", one per line
+    {
+        std::ifstream in(argv[2], std::ios::binary); std::stringstream text; text << in.rdbuf();
+        gss::carryover::Library library;
+        std::string error;
+        if (!gss::carryover::Library::parse(text.str(), library, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
+        PosixFiles files;
+        std::vector<FileEntry> entries;
+        std::map<std::string, gss::carryover::ImageStat> local, there;
+        files.list(argv[3], entries);
+        for (const FileEntry &e : entries) { local[e.path] = {e.size, static_cast<double>(e.mtime)}; }
+        std::vector<CloudEntry> listed;
+        FolderCloud(files, argv[4]).list("covers", listed);
+        for (const CloudEntry &e : listed) { if (!e.is_dir) { there[e.name] = {e.size, e.mtime}; } }
+        std::vector<std::string> up, down;
+        gss::carryover::cover_delta(library.images(false), local, there, up, down);
+        for (const std::string &n : up) { std::printf("up %s\n", n.c_str()); }
+        for (const std::string &n : down) { std::printf("down %s\n", n.c_str()); }
+        return 0;
+    }
     if (argc == 3 && std::strcmp(argv[1], "split-args") == 0)
     {
         std::vector<std::string> out;

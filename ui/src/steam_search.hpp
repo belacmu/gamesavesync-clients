@@ -11,4 +11,6 @@ namespace gssui
 
     /// The games the store finds for `term` (at least two characters). False, with the reason, if Steam did not answer.
     bool steam_search(gss::Http &http, const std::string &term, std::vector<SteamMatch> &out, std::string &error);
+    /// Text made safe inside a web address: everything but letters and digits becomes %XX.
+    std::string percent_encode(const std::string &text);
 } // namespace gssui

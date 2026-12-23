@@ -1,5 +1,7 @@
 #include "shared_games.hpp"
 
+#include "covers.hpp"
+
 #include "gss/gamedb.hpp"
 
 #include <algorithm>
@@ -18,6 +20,8 @@ namespace gssui
             bool finished{false}, ok{false};
             std::string error;
             std::vector<LibraryChoice> rows;
+            std::map<std::string, std::string> covers;
+            std::vector<CoverTransfer> transfers;
         };
 
         gss::Json strings(const std::vector<std::string> &values) { gss::Json a = gss::Json::array(); for (const std::string &v : values) { a.push(v); } return a; }
@@ -94,6 +98,7 @@ namespace gssui
             if (!s.job->finished) { return; }
             if (s.job->ok)
             {
+                take_chosen_covers(model, std::move(s.job->covers), std::move(s.job->transfers));
                 const std::string before = to_text(s.rows), after = to_text(s.job->rows);
                 if (before != after)
                 {
@@ -122,9 +127,16 @@ namespace gssui
             std::vector<LibraryChoice> rows;
             std::string error;
             bool ok = false;
-            if (auto cloud = m->open_cloud(error)) { ok = carryover_library_choices(*m, *cloud, rows, error); }
+            std::map<std::string, std::string> covers;
+            std::vector<CoverTransfer> transfers;
+            if (auto cloud = m->open_cloud(error))
+            {
+                gss::carryover::Library library;
+                ok = carryover_library_choices(*m, *cloud, rows, error, &library);
+                if (ok) { read_chosen_covers(*m, *cloud, library, covers, transfers); }
+            }
             std::lock_guard<std::mutex> lock(job->mutex);
-            job->ok = ok; job->error = error; job->rows = std::move(rows); job->finished = true;
+            job->ok = ok; job->error = error; job->rows = std::move(rows); job->covers = std::move(covers); job->transfers = std::move(transfers); job->finished = true;
         })) { return; }
         model.shared_wanted = false;
         s.job = job;

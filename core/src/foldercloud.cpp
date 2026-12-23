@@ -1,6 +1,7 @@
 #include "gss/cloud.hpp"
 
 #include <algorithm>
+#include <map>
 #include <set>
 
 namespace gss
@@ -71,7 +72,8 @@ namespace gss
         if (!m_files.list(m_root, entries)) { return Result::Error; }
 
         const std::string prefix = dir.empty() ? std::string() : dir + "/";
-        std::set<std::string> dirs, files;
+        std::set<std::string> dirs;
+        std::map<std::string, const FileEntry *> files;
         bool found = dir.empty();
         for (const FileEntry &entry : entries)
         {
@@ -79,12 +81,12 @@ namespace gss
             found = true;
             const std::string rest = entry.path.substr(prefix.size());
             const size_t slash     = rest.find('/');
-            if (slash == std::string::npos) { files.insert(rest); }
+            if (slash == std::string::npos) { files[rest] = &entry; }
             else { dirs.insert(rest.substr(0, slash)); }
         }
         if (!found) { return Result::NotFound; }
         for (const std::string &name : dirs) { out.push_back({name, true}); }
-        for (const std::string &name : files) { out.push_back({name, false}); }
+        for (const auto &[name, entry] : files) { out.push_back({name, false, entry->size, static_cast<double>(entry->mtime)}); }
         return Result::Ok;
     }
 

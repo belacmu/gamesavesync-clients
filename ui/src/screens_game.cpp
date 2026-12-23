@@ -377,6 +377,12 @@ namespace gssui
                                 }));
                         }});
                 }
+                if (ctx.model.plat.http)
+                {
+                    const auto cover = ctx.model.covers.find(id);
+                    const bool shown = cover != ctx.model.covers.end() && cover->second.image;
+                    rows.push_back({"Cover", !shown ? "none" : cover->second.chosen ? "chosen" : "from Steam", true, [id](Ctx &c) { open_cover_choice(c, id); }});
+                }
                 // Asks for a line of text and stores it in the field `field` of the launch.
                 auto ask = [id, now, processes](const std::string &title, std::string gss::carryover::LaunchConfig::*field)
                 {

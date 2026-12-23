@@ -78,6 +78,7 @@ namespace gssui
     };
 
     struct SharedLibrary;   // shared_games.hpp
+    struct ChosenCovers;    // covers.hpp
 
     struct Model
     {
@@ -86,8 +87,10 @@ namespace gssui
         std::vector<GameEntry> games;
         std::map<std::string, GameStatus> status;
         /// The pictures of the games, by game id (see covers.hpp). Only the screen thread touches this.
-        struct Cover { std::shared_ptr<Image> image; bool loading{false}; bool tried{false}; double retry_at{0}; };
+        struct Cover { std::shared_ptr<Image> image; bool loading{false}; bool tried{false}; bool chosen{false}; bool again{false}; double retry_at{0}; };
         std::map<std::string, Cover> covers;
+        /// The pictures chosen for the games (Carryover's covers) and the ones still to be copied from or to the cloud (see covers.hpp; the screen thread's).
+        std::shared_ptr<ChosenCovers> chosen_covers;
         /// The shared library's games that are not set up here, and whether to read them again (see shared_games.hpp; the screen thread's).
         std::shared_ptr<SharedLibrary> shared;
         bool shared_wanted{true};
@@ -117,6 +120,10 @@ namespace gssui
         std::unique_ptr<gss::Cloud> open_cloud(std::string &problem);
         /// Carryover's "Library sharing": the list of games is shared between the devices through the cloud (on unless the player turned it off).
         bool share_library() const { return config.get("share_library").boolean(true); }
+        /// Carryover's "Upload cover art and artwork to the cloud" (on unless turned off); part of sharing the library, so off with it.
+        bool share_covers() const { return share_library() && config.get("share_covers").boolean(true); }
+        /// The player's own SteamGridDB key, "" if there is none. Kept on this device only.
+        std::string grid_key() const { return config.get("steamgriddb_key").str(); }
         std::string last_folder() const { return config.get("last_folder").str(); }
 
         void load();

@@ -95,13 +95,13 @@ done	text	PC game	ui/flows/addgame.go
 done	text	Emulated game	ui/flows/addgame.go
 done	text	Emulated game: a game file you play through an emulator such as Eden or Ryujinx.	ui/flows/addgame.go
 done	text	Add a game	ui/flows/addgame.go
-missing	text	Test	ui/flows/gridkey.go	SteamGridDB covers
-missing	text	Key works.	ui/flows/gridkey.go	SteamGridDB covers
-missing	text	Testing…	ui/flows/gridkey.go	SteamGridDB covers
-missing	text	SteamGridDB key saved	ui/flows/gridkey.go	SteamGridDB covers
-missing	text	SteamGridDB API key	ui/flows/gridkey.go	SteamGridDB covers
-missing	text	Paste your key	ui/flows/gridkey.go	SteamGridDB covers
-missing	text	Lets you search community covers and artwork for any game, including ones not on Steam. Get a free key at steamgriddb.com/profile/preferences/api (log in with Steam). The key is stored only on this device.	ui/flows/gridkeyhelp.go	SteamGridDB covers
+done	text	Test	ui/flows/gridkey.go
+done	text	Key works.	ui/flows/gridkey.go
+done	text	Testing…	ui/flows/gridkey.go
+done	text	SteamGridDB key saved	ui/flows/gridkey.go
+done	text	SteamGridDB API key	ui/flows/gridkey.go
+done	text	Paste your key	ui/flows/gridkey.go
+done	text	Lets you search community covers and artwork for any game, including ones not on Steam. Get a free key at steamgriddb.com/profile/preferences/api (log in with Steam). The key is stored only on this device.	ui/flows/gridkeyhelp.go
 na	text	Filter…	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
 na	text	In library	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
 na	text	Add from Steam library	ui/flows/imports.go	Steam, Heroic, Lutris and Bottles imports
@@ -199,37 +199,37 @@ na	text	No logos for this game yet.	ui/pages/editor/artwork.go	artwork for Steam
 na	text	Icon	ui/pages/editor/artwork.go	artwork for Steam
 na	text	Small square icon for the game in Steam's library list.	ui/pages/editor/artwork.go	artwork for Steam
 na	text	No icons for this game yet.	ui/pages/editor/artwork.go	artwork for Steam
-missing	text	Cover	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	No portrait covers for this game yet.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+done	text	Cover	ui/pages/editor/artwork.go
+done	text	No portrait covers for this game yet.	ui/pages/editor/artwork.go
 na	text	Steam artwork	ui/pages/editor/artwork.go	artwork for Steam
 na	text	Written to Steam's grid folder when you add the game to Steam (or press Update Steam shortcut), so it has its images ready. The portrait cover is chosen above.	ui/pages/editor/artwork.go	artwork for Steam
-missing	text	Removed when you save.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	{{.File}} — copied when you save.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	SteamGridDB image — downloaded when you save.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Choose file…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Choose image	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Find…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Clear	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Add a SteamGridDB API key to search community artwork.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Add key…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Find artwork on SteamGridDB	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+na	text	Removed when you save.	ui/pages/editor/artwork.go	covers are saved at once; there is no page to save
+na	text	{{.File}} — copied when you save.	ui/pages/editor/artwork.go	covers are saved at once; there is no page to save
+na	text	SteamGridDB image — downloaded when you save.	ui/pages/editor/artwork.go	covers are saved at once; there is no page to save
+done	text	Choose file…	ui/pages/editor/artwork.go
+na	text	Choose image	ui/pages/editor/artwork.go	artwork for Steam
+done	text	Find…	ui/pages/editor/artwork.go
+na	text	Clear	ui/pages/editor/artwork.go	only for Steam artwork; a cover cannot be cleared in Carryover either
+na	text	Add a SteamGridDB API key to search community artwork.	ui/pages/editor/artwork.go	artwork for Steam
+done	text	Add key…	ui/pages/editor/artwork.go
+done	text	Find artwork on SteamGridDB	ui/pages/editor/artwork.go
 done	text	Steam app {{.ID}}	ui/pages/editor/artwork.go
-missing	text	Game name	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Search	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Searching…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Done	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	No games found.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Change game	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Pick an image in each tab you want, then press Done. Art by the SteamGridDB community.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
+done	text	Game name	ui/pages/editor/artwork.go
+done	text	Search	ui/pages/editor/artwork.go
+done	text	Searching…	ui/pages/editor/artwork.go
+na	text	Done	ui/pages/editor/artwork.go	the picker closes when a cover is picked: there is one kind of picture
+done	text	No games found.	ui/pages/editor/artwork.go
+done	text	Change game	ui/pages/editor/artwork.go
+na	text	Pick an image in each tab you want, then press Done. Art by the SteamGridDB community.	ui/pages/editor/artwork.go	one kind of picture, so no tabs; the credit is shown
 done	text	Game	ui/pages/editor/cards.go
 done	text	Find on Steam	ui/pages/editor/cards.go
 done	text	Unlink	ui/pages/editor/cards.go
 done	text	No match on Steam. You can still add the game.	ui/pages/editor/cards.go
 na	text	Portrait image (600×900 works well). Also used as Steam grid art.	ui/pages/editor/cards.go	Steam artwork and launchers
-missing	text	SteamGridDB cover — downloaded when you save.	ui/pages/editor/cards.go	covers
-missing	text	Choose cover image	ui/pages/editor/cards.go	covers
-missing	text	Find cover…	ui/pages/editor/cards.go	covers
-missing	text	Add a SteamGridDB API key to search community covers.	ui/pages/editor/cards.go	covers
+na	text	SteamGridDB cover — downloaded when you save.	ui/pages/editor/cards.go	covers are saved at once; there is no page to save
+done	text	Choose cover image	ui/pages/editor/cards.go
+done	text	Find cover…	ui/pages/editor/cards.go
+done	text	Add a SteamGridDB API key to search community covers.	ui/pages/editor/cards.go
 na	text	Carryover	ui/pages/editor/cards.go	Steam artwork and launchers
 na	text	Heroic Games Launcher	ui/pages/editor/cards.go	Steam artwork and launchers
 na	text	Lutris	ui/pages/editor/cards.go	Steam artwork and launchers
@@ -285,7 +285,7 @@ done	text	Give the game a name to save it.	ui/pages/editor/editor.go
 later	text	Add the emulator you play it with.	ui/pages/editor/editor.go
 unchecked	text	No save location is set for this device yet. You can save anyway; the game shows “needs setup” here until you set one.	ui/pages/editor/editor.go
 later	text	Add at least one emulator, or choose “PC or Steam game”.	ui/pages/editor/editor.go
-missing	text	Cover: {{.Err}}	ui/pages/editor/editor.go	covers
+done	text	Cover: {{.Err}}	ui/pages/editor/editor.go
 na	text	Artwork: {{.Err}}	ui/pages/editor/editor.go	artwork for Steam
 done	text	PC or Steam game	ui/pages/editor/emulators.go
 done	text	Emulator	ui/pages/editor/emulators.go
@@ -504,10 +504,10 @@ done	text	Older copies are deleted once there are more than this.	ui/pages/setti
 done	text	Library sharing	ui/pages/settings/view.go
 done	text	Share the game library between devices through the cloud	ui/pages/settings/view.go
 done	text	When enabled, games added on one device appear on the others; each device only needs to set its own paths.	ui/pages/settings/view.go
-missing	text	Upload cover art and artwork to the cloud	ui/pages/settings/view.go	covers
-missing	text	Covers and artwork always stay on this device. When this is on they are also uploaded to the cloud, so every device shows the same images; when off, this device neither uploads nor downloads them.	ui/pages/settings/view.go	covers
-missing	text	Cover art	ui/pages/settings/view.go	covers
-missing	text	SteamGridDB API key (optional)	ui/pages/settings/view.go	covers
+done	text	Upload cover art and artwork to the cloud	ui/pages/settings/view.go
+done	text	Covers and artwork always stay on this device. When this is on they are also uploaded to the cloud, so every device shows the same images; when off, this device neither uploads nor downloads them.	ui/pages/settings/view.go
+done	text	Cover art	ui/pages/settings/view.go
+done	text	SteamGridDB API key (optional)	ui/pages/settings/view.go
 na	text	Development build	ui/pages/settings/view.go
 na	text	All releases	ui/pages/settings/view.go
 done	text	Version {{.Version}}	ui/pages/settings/view.go
@@ -721,8 +721,8 @@ later	field	Emulator.createdAt	internal/library/library.go	emulators: we read an
 later	field	Emulator.updatedAt	internal/library/library.go	emulators: we read and keep them, and make one when a game needs it
 done	field	Game.id	internal/library/library.go
 done	field	Game.name	internal/library/library.go
-missing	field	Game.cover	internal/library/library.go	covers: kept in the file, never read
-missing	field	Game.art	internal/library/library.go	covers: kept in the file, never read
+done	field	Game.cover	internal/library/library.go
+na	field	Game.art	internal/library/library.go	artwork for Steam: kept in the file; its pictures go when the game is deleted for good
 done	field	Game.storeAppId	internal/library/library.go
 done	field	Game.slots	internal/library/library.go
 done	field	Game.emulators	internal/library/library.go

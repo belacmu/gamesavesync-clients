@@ -1,4 +1,5 @@
 #include "carryover_ui.hpp"
+#include "covers.hpp"
 #include "play.hpp"
 
 #include "gss/carryover_library.hpp"
@@ -101,11 +102,12 @@ namespace gssui
 
     namespace { const char *OWN_LIBRARY = "library.json"; }   // in the data folder, while this device does not share its library
 
-    bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error)
+    bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error, gss::carryover::Library *read)
     {
         out.clear();
         gss::carryover::Library library;
         if (!gss::carryover::read_library(cloud, library, error)) { return false; }
+        if (read) { *read = library; }
         std::set<std::string> mine;   // games a recipe here is already linked or bound to
         {
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -555,6 +557,14 @@ namespace gssui
     namespace
     {
         // Opens the cloud and changes library.json there; the write is refused when Drive is not signed in, and nothing is changed unless `edit` changes it.
+        // The pictures a change to the library left without a game.
+        std::vector<std::string> no_longer(const std::vector<std::string> &before, const std::vector<std::string> &after)
+        {
+            std::vector<std::string> out;
+            for (const std::string &n : before) { if (std::find(after.begin(), after.end(), n) == after.end()) { out.push_back(n); } }
+            return out;
+        }
+
         bool edit_library(Model &model, const std::function<bool(gss::carryover::Library &, const std::string &, std::string &)> &edit, std::string &error)
         {
             if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
@@ -566,6 +576,11 @@ namespace gssui
             return gss::carryover::update_library(*cloud, [&](gss::carryover::Library &library, std::string &e) { return edit(library, now, e); }, error);
         }
     } // namespace
+
+    bool carryover_set_cover(Model &model, const std::string &libraryId, const std::string &file, std::string &error)
+    {
+        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.set_cover(libraryId, file, now, e); return e.empty(); }, error);
+    }
 
     std::string carryover_library_id(Model &model, const std::string &gameId)
     {
@@ -712,7 +727,11 @@ namespace gssui
             if (!gss::carryover::save_keys_of(*cloud, library, libraryId, keys, error)) { return false; }
             if (!gss::carryover::purge_saves(*cloud, keys, error)) { return false; }
         }
-        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.delete_game_forever(libraryId, now, e); return e.empty(); }, error);
+        std::vector<std::string> gone;
+        if (!edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)
+            { const std::vector<std::string> before = library.images(true); library.delete_game_forever(libraryId, now, e); gone = no_longer(before, library.images(true)); return e.empty(); }, error)) { return false; }
+        drop_images(model, gone);
+        return true;
     }
 
     bool carryover_read_leftovers(Model &model, std::vector<gss::carryover::Leftover> &out, std::string &error)
@@ -843,8 +862,18 @@ namespace gssui
 
     bool carryover_read_trash(Model &model, std::vector<gss::carryover::TrashedGame> &out, std::string &error)
     {
-        return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)
-                            { library.expire_trash(now, e); if (!e.empty()) { return false; } out = library.trash(); return true; }, error);
+        std::vector<std::string> gone;
+        if (!edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)
+                          {
+                              const std::vector<std::string> before = library.images(true);
+                              library.expire_trash(now, e);
+                              if (!e.empty()) { return false; }
+                              gone = no_longer(before, library.images(true));
+                              out  = library.trash();
+                              return true;
+                          }, error)) { return false; }
+        drop_images(model, gone);
+        return true;
     }
 
     bool carryover_write_launch(Model &model, const std::string &gameId, std::string &error)

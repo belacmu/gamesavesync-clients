@@ -549,6 +549,31 @@ void test_carryover_library()
     }
 
     // ---- a device that does not share its library: the list is its own, and comes back in one piece --------------------------
+    {   // pictures: the library names them, the cloud's covers/ folder holds them
+        const std::string T1 = "2026-01-01T00:00:00Z", T2 = "2026-01-02T00:00:00Z";
+        Library library; std::string error; GameInfo info;
+        const std::string id = library.add_game("One", "", "a", T1, error), other = library.add_game("Two", "", "b", T1, error);
+        CHECK(library.set_cover(id, id + ".png", T2, error) && library.game(id, info) && info.cover == id + ".png");
+        CHECK(library.dump().find("\"updatedAt\": \"" + T2) != std::string::npos || library.dump().find("\"updatedAt\":\"" + T2) != std::string::npos);   // so it wins the merge
+        CHECK(!library.set_cover(id, id + ".png", T2, error) && error.empty());
+        for (const char *bad : {"../x.png", "a/b.png", "a\\b.png", "..", "C:x"}) { error.clear(); CHECK(!library.set_cover(other, bad, T2, error) && !error.empty()); }
+        error.clear();
+        CHECK(library.set_cover(other, "two.jpg", T1, error) && library.delete_game(other, T2, error));
+        CHECK(library.images(false) == std::vector<std::string>{id + ".png"} && library.images(true).size() == 2);
+        Library hostile;
+        CHECK(Library::parse(R"({"version":2,"games":[{"id":"x","cover":"../../etc/passwd","art":{"hero":"x_hero.png","logo":"a/b.png"}}]})", hostile, error));
+        CHECK(hostile.images(true) == std::vector<std::string>{"x_hero.png"});
+        std::vector<std::string> up, down;
+        cover_delta({"both", "here", "newer-here", "newer-there", "nowhere", "same-age", "there"},
+                    {{"both", {5, 1}}, {"here", {5, 1}}, {"newer-here", {5, 9}}, {"newer-there", {5, 1}}, {"same-age", {5, 3}}, {"unnamed", {1, 1}}},
+                    {{"both", {5, 9}}, {"there", {5, 1}}, {"newer-here", {6, 1}}, {"newer-there", {6, 9}}, {"same-age", {6, 3}}}, up, down);
+        CHECK((up == std::vector<std::string>{"here", "newer-here"}));
+        CHECK((down == std::vector<std::string>{"newer-there", "same-age", "there"}));
+        MemoryFiles disk; FolderCloud cloud(disk, "/cloud"); std::vector<CloudEntry> listed;
+        cloud.write("covers/one.png", "12345");
+        CHECK(cloud.list("covers", listed) == Result::Ok && listed.size() == 1 && listed[0].size == 5 && listed[0].mtime > 0);
+    }
+
     {
         MemoryFiles disk; std::string error, own;
         FolderCloud cloud(disk, "/cloud");

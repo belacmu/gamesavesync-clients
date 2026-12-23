@@ -1,9 +1,11 @@
 #include "gss/drive.hpp"
 
+#include "gss/carryover.hpp"
 #include "gss/json.hpp"
 #include "gss/util.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace gss
 {
@@ -223,7 +225,7 @@ namespace gss
         do
         {
             std::string url = std::string(API) + "?q=" + url_encode("'" + parentId + "' in parents and trashed=false") +
-                              "&fields=" + url_encode("nextPageToken,files(id,name,mimeType)") + "&orderBy=createdTime&pageSize=1000";
+                              "&fields=" + url_encode("nextPageToken,files(id,name,mimeType,size,modifiedTime)") + "&orderBy=createdTime&pageSize=1000";
             if (!pageToken.empty()) { url += "&pageToken=" + url_encode(pageToken); }
             HttpRequest request;
             request.url = url;
@@ -231,7 +233,7 @@ namespace gss
             if (!send(request, response)) { return false; }
             Json json;
             if (response.status != 200 || !Json::parse(response.body, json)) { return fail(api_error(response)); }
-            for (const Json &file : json.get("files").items()) { items.push_back({file.get("id").str(), file.get("name").str(), file.get("mimeType").str() == FOLDER}); }
+            for (const Json &file : json.get("files").items()) { items.push_back({file.get("id").str(), file.get("name").str(), file.get("mimeType").str() == FOLDER, std::strtoull(file.get("size").str().c_str(), nullptr, 10), carryover::parse_time(file.get("modifiedTime").str())}); }
             pageToken = json.get("nextPageToken").str();
         } while (!pageToken.empty());
 
@@ -327,7 +329,7 @@ namespace gss
         if (!exists) { return Result::NotFound; }
         std::vector<Item> *items = nullptr;
         if (!children(id, items)) { return Result::Error; }
-        for (const Item &item : *items) { out.push_back({item.name, item.is_dir}); }
+        for (const Item &item : *items) { out.push_back({item.name, item.is_dir, item.size, item.mtime}); }
         return Result::Ok;
     }
 

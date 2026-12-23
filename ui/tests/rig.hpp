@@ -2,6 +2,7 @@
 // of every screen.
 #pragma once
 #include "testimages.hpp"
+#include "../src/model.hpp"
 #include "gssui/app.hpp"
 #include "gss/sync.hpp"
 #include "../../core/testsupport/memory.hpp"
@@ -161,9 +162,15 @@ using gss::MemoryFiles;
         {
             for (int i = 0; i < maxMs / 2; ++i)
             {
-                app->update(0.016f);
+                app->update(app->busy() ? 0.0f : 0.016f);   // however long the work takes here, a spinner is then in the same place
                 if (app->busy()) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); continue; }
-                if (app->quiet()) { app->update(0.016f); if (app->quiet() && !app->busy()) { break; } }
+                if (!app->quiet()) { continue; }
+                app->update(0.016f);
+                // Quiet between two small pieces of work (one cover done, the next not started) is not the end: look on for a while, without letting time pass for
+                // whatever moves on the screen.
+                int idle = 0;
+                while (idle < 40 && app->quiet() && !app->busy()) { app->update(0.0f); ++idle; }
+                if (idle == 40) { break; }
             }
         }
         void press(Key k) { app->handle(Event::press(k)); settle(); }
@@ -218,7 +225,7 @@ inline void walk_screens(const std::function<void(Rig &, const std::string &)> &
             rig.seed_other_device(false);
             rig.settle();
             rig.presses({Key::Down, Key::Accept});   // the cover's Play button
-            for (int i = 0; i < 3000 && !rig.running; ++i) { rig.app->update(0.016f); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }   // until the game has started (not a state in between)
+            for (int i = 0; i < 3000 && !rig.running; ++i) { rig.app->update(0.0f); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }   // until the game has started (not a state in between)
             rig.settle();
             onShot(rig, "play-session");
         }
@@ -342,6 +349,46 @@ inline void walk_screens(const std::function<void(Rig &, const std::string &)> &
             onShot(rig, "suggestions");
             rig.press(Key::Accept);
             onShot(rig, "suggestion-use");
+        }
+        {   // choosing a cover: the choices without and with a key, and SteamGridDB's covers
+            struct GridHttp : gss::Http
+            {
+                gss::HttpResponse perform(const gss::HttpRequest &request) override
+                {
+                    gss::HttpResponse out;
+                    out.status = 200;
+                    if (request.url.find("/api/v2/") != std::string::npos)
+                    {
+                        std::string list;
+                        for (int i = 1; i <= 14; ++i) { list += std::string(i > 1 ? "," : "") + "{\"id\":" + std::to_string(i) + ",\"url\":\"https://cdn2.steamgriddb.com/grid/" + std::to_string(i) + ".png\"}"; }
+                        out.body = request.url.find("/search/") != std::string::npos ? R"({"success":true,"data":[{"id":9,"name":"Insaniquarium! Deluxe","release_date":1094774400}]})" : "{\"success\":true,\"data\":[" + list + "]}";
+                    }
+                    else if (request.url.find("cdn2.steamgriddb.com") != std::string::npos && request.url.find("/3.png") == std::string::npos) { out.body.assign(reinterpret_cast<const char *>(kPng60x90), kPng60x90_len); }
+                    else { out.status = 404; }
+                    return out;
+                }
+            } http;
+            Rig rig(true);
+            rig.app->model().plat.http = &http;
+            rig.settle();
+            rig.press(Key::Accept);
+            rig.settle();
+            rig.presses({Key::Down, Key::Right, Key::Accept});             // Edit
+            if (rig.app->screen_title().compare(0, 4, "Edit") != 0) { rig.presses({Key::Back, Key::Right, Key::Accept}); }
+            rig.presses({Key::Down, Key::Down});
+            onShot(rig, "edit-cover");
+            rig.press(Key::Accept);
+            onShot(rig, "cover-choices");
+            rig.presses({Key::Down, Key::Accept});
+            onShot(rig, "grid-key");
+            rig.press(Key::Back);
+            rig.app->model().config.set("steamgriddb_key", "good");
+            rig.presses({Key::Accept, Key::Down, Key::Accept});
+            rig.settle();
+            if (rig.app->screen_depth() > 0 && rig.app->model().find("insaniquarium")->recipe.store_app_id.empty()) { rig.press(Key::Accept); rig.settle(); }
+            rig.press(Key::Right);
+            onShot(rig, "cover-picker");
+            rig.app->model().plat.http = nullptr;
         }
 }
 } // namespace gssui_test

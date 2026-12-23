@@ -16,6 +16,8 @@ namespace gss
     {
         std::string name;
         bool is_dir{};
+        uint64_t size{};    // of a file; 0 where the cloud does not say
+        double mtime{};     // when it was last changed, in seconds since the epoch; 0 where the cloud does not say
     };
 
     /// A FileReader over a string (what a cloud that cannot stream gives back).
