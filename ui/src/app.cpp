@@ -445,6 +445,7 @@ namespace gssui
     {
         Impl &d = *m_impl;
         d.time += seconds;
+        d.autoSync.set_foreground(!d.nav.stack.empty() && d.nav.stack.back()->acting_on_saves());
         d.autoSync.update();
         d.updater.tick(d.model.plat.clock ? d.model.plat.clock->now() : 0);
         if (d.model.plat.on_status)

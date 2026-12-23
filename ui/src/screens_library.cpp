@@ -6,6 +6,7 @@
 #include "covers.hpp"
 #include "nav.hpp"
 #include "play.hpp"
+#include "shared_games.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -69,7 +70,7 @@ namespace gssui
                 {
                     if (m_tab == Tab::Settings) { std::vector<Hint> h = m_settings->hints(m); h.pop_back(); h.push_back(sections_hint(m)); return with_quit(m, h); }
                     if (m_tab == Tab::Cloud) { return with_quit(m, {hint(m, Key::Accept, "Select"), sections_hint(m)}); }
-                    if (m_zone == Zone::Grid && m_sub == 1) { return with_quit(m, {hint(m, Key::Accept, "Play"), hint(m, Key::Back, "Up"), hint(m, Key::Alt2, m_syncing ? "Cancel sync" : "Sync all"), sections_hint(m)}); }
+                    if (m_zone == Zone::Grid && m_sub == 1) { return with_quit(m, {hint(m, Key::Accept, m_idx < static_cast<int>(m_geo.ids.size()) && is_shared(m_geo.ids[static_cast<size_t>(m_idx)]) ? "Set up" : "Play"), hint(m, Key::Back, "Up"), hint(m, Key::Alt2, m_syncing ? "Cancel sync" : "Sync all"), sections_hint(m)}); }
                     if (m_zone == Zone::Tools && m_tool == 0 && !m_query.empty()) { return with_quit(m, {hint(m, Key::Accept, "Search"), hint(m, Key::Alt1, "Clear"), hint(m, Key::Alt2, m_syncing ? "Cancel sync" : "Sync all"), sections_hint(m)}); }
                     return with_quit(m, {hint(m, Key::Accept, m_zone == Zone::Grid ? "Open" : "Select"), hint(m, Key::Alt2, m_syncing ? "Cancel sync" : "Sync all"), sections_hint(m)});
                 }
@@ -84,6 +85,8 @@ namespace gssui
                 void update(Ctx &ctx, float dt) override
                 {
                     if (m_tab == Tab::Settings) { m_settings->update(ctx, dt); return; }
+                    shared_poll(ctx);
+                    follow(ctx);
                     covers_poll(ctx);
                 }
 
@@ -149,12 +152,16 @@ namespace gssui
                     Rect toolRect[2]{};               // Search and Sort
                     bool chips{false}, tools{false}, signIn{false}, syncing{false};
                     int syncDone{0}, syncTotal{0};
+                    int count{0}, attention{0};       // the games there are, whatever the search and the filter say, and those that need attention
                     int gridTop{}, total{};
                 };
 
+                static bool is_shared(const std::string &id) { return id.compare(0, 7, "shared:") == 0; }
+                static StatusKind kind_of(Ctx &ctx, const std::string &id) { return is_shared(id) ? StatusKind::NotAdded : ctx.model.status_of(id).kind; }
+
                 bool wanted(const std::string &id, int filter, Ctx &ctx) const
                 {
-                    const bool attention = needs_attention(ctx.model.status_of(id).kind);
+                    const bool attention = needs_attention(kind_of(ctx, id));
                     return filter == 0 || (filter == 1 && !attention) || (filter == 2 && attention);
                 }
 
@@ -169,18 +176,20 @@ namespace gssui
                 void refresh(Ctx &ctx, Geo &g) const
                 {
                     g.ids.clear();
-                    int attention = 0, total = 0;
+                    g.count = g.attention = 0;
                     struct Item { std::string id, key; double synced; };
                     std::vector<Item> items;
                     const std::string query = lower(m_query);
-                    for (const GameEntry &game : ctx.model.games)
+                    auto consider = [&](const std::string &id, const std::string &name, double synced)
                     {
-                        if (!game.added) { continue; }
-                        ++total;
-                        if (needs_attention(ctx.model.status_of(game.recipe.id).kind)) { ++attention; }
-                        const std::string key = lower(game.recipe.name);
-                        if (wanted(game.recipe.id, m_filter, ctx) && key.find(query) != std::string::npos) { items.push_back({game.recipe.id, key, ctx.model.status_of(game.recipe.id).cloud_time}); }
-                    }
+                        ++g.count;
+                        if (needs_attention(kind_of(ctx, id))) { ++g.attention; }
+                        const std::string key = lower(name);
+                        if (wanted(id, m_filter, ctx) && key.find(query) != std::string::npos) { items.push_back({id, key, synced}); }
+                    };
+                    for (const GameEntry &game : ctx.model.games) { if (game.added) { consider(game.recipe.id, game.recipe.name, ctx.model.status_of(game.recipe.id).cloud_time); } }
+                    // The shared library's other games, as Carryover lists them: they need setting up here.
+                    for (const SharedGame &game : shared_games(ctx.model)) { consider(game.key, game.name, 0); }
                     // Last sync: the newest first, games never synced last; the same time (or none) falls back to the name.
                     std::stable_sort(items.begin(), items.end(), [&](const Item &a, const Item &b)
                     {
@@ -188,8 +197,8 @@ namespace gssui
                         return a.key < b.key;
                     });
                     for (const Item &item : items) { g.ids.push_back(item.id); }
-                    g.chips = attention > 0 || (m_filter != 0 && total > 0);
-                    g.tools = total > 0;
+                    g.chips = g.attention > 0 || (m_filter != 0 && g.count > 0);
+                    g.tools = g.count > 0;
                     std::string problem;
                     g.signIn = !ctx.model.plat.cloud->ready(problem) || !ctx.model.plat.cloud->signed_in() || sign_in_expired(ctx.model);
                     g.syncing = ctx.auto_sync.sync_all_progress(g.syncDone, g.syncTotal);
@@ -204,13 +213,6 @@ namespace gssui
                     g.pad = f.m.u(size == Size::Small ? 12 : 24);
                     g.gap = f.m.u(size == Size::Small ? 8 : 14);
                     refresh(ctx, g);
-                    int attention = 0, total = 0;
-                    for (const GameEntry &game : ctx.model.games)
-                    {
-                        if (!game.added) { continue; }
-                        ++total;
-                        if (needs_attention(ctx.model.status_of(game.recipe.id).kind)) { ++attention; }
-                    }
                     const TextStyle nameStyle = {true, f.m.u(20)};
                     g.inner   = std::max(3, f.m.u(7));
                     g.nameH   = c.line_height(nameStyle) * (size == Size::Small ? 1 : 2);
@@ -241,7 +243,7 @@ namespace gssui
                     {
                         int x = content.x + g.pad;
                         const char *names[3] = {"All", "Ready to play", "Needs attention"};
-                        const int counts[3] = {total, total - attention, attention};
+                        const int counts[3] = {g.count, g.count - g.attention, g.attention};
                         for (int i = 0; i < 3; ++i)
                         {
                             const std::string text = std::string(names[i]) + " (" + std::to_string(counts[i]) + ")";
@@ -282,6 +284,7 @@ namespace gssui
 
                 static std::string play_label(Ctx &ctx, const std::string &id, bool &canPlay, Tone &tone)
                 {
+                    if (is_shared(id)) { canPlay = false; tone = Tone::Neutral; return "Set up"; }
                     const GameEntry *game = ctx.model.find(id);
                     const StatusKind kind = ctx.model.status_of(id).kind;
                     canPlay = game && play_can_launch(ctx.model, *game);
@@ -363,16 +366,13 @@ namespace gssui
                     }
                     if (g.chips)
                     {
-                        const int total = [&] { int n = 0; for (const GameEntry &game : ctx.model.games) { if (game.added) { ++n; } } return n; }();
-                        int attention = 0;
-                        for (const GameEntry &game : ctx.model.games) { if (game.added && needs_attention(ctx.model.status_of(game.recipe.id).kind)) { ++attention; } }
                         const char *names[3] = {"All", "Ready to play", "Needs attention"};
-                        const int counts[3] = {total, total - attention, attention};
+                        const int counts[3] = {g.count, g.count - g.attention, g.attention};
                         for (int i = 0; i < 3; ++i)
                         {
                             const Rect r = g.chipRect[i];
                             const bool on = m_filter == i, focused = m_zone == Zone::Chips && m_chip == i;
-                            const Color tone = i == 2 && attention > 0 ? f.theme.warn : f.theme.text_dim;
+                            const Color tone = i == 2 && g.attention > 0 ? f.theme.warn : f.theme.text_dim;
                             c.fill_round(r, r.h / 2, on ? f.theme.panel_focus : f.theme.panel);
                             c.stroke_round(r, r.h / 2, focused ? std::max(2, f.m.u(3)) : 1, focused ? f.theme.accent : f.theme.line);
                             const std::string text = std::string(names[i]) + " (" + std::to_string(counts[i]) + ")";
@@ -388,11 +388,11 @@ namespace gssui
                     {
                         c.text(g.pad, shifted(Rect{0, g.gridTop, 0, 0}).y + f.m.u(8), c.fit("No games match \"" + m_query + "\".", f.m.body(), content.w - 2 * g.pad), f.m.body(), f.theme.text_dim);
                     }
-                    else if (g.ids.empty() && ctx.model.games.empty() == false && m_filter != 0)
+                    else if (g.ids.empty() && g.count > 0 && m_filter != 0)
                     {
-                        const std::string text = m_filter == 2 ? "Nothing needs attention." : "No game is ready to play yet.";   // Carryover's words
+                        const std::string text = m_filter == 2 ? "Nothing needs attention." : "No game can be played on this device yet. Set one up to play it here.";   // Carryover's words
                         const int top = shifted(Rect{0, g.gridTop, 0, 0}).y + f.m.u(8);
-                        c.text(g.pad, top, text, f.m.body(), f.theme.text_dim);
+                        c.text(g.pad, top, c.fit(text, f.m.body(), content.w - 2 * g.pad), f.m.body(), f.theme.text_dim);
                         // Nothing is wrong with a game that has never synced, but its saves are only on this device: Carryover says how many there are.
                         int never = 0;
                         for (const GameEntry &game : ctx.model.games) { if (game.added && game.supported && ctx.model.status_of(game.recipe.id).cloud_time <= 0) { ++never; } }
@@ -421,8 +421,12 @@ namespace gssui
                     Canvas &c = f.canvas;
                     const Size size = size_class(c);
                     const GameEntry *game = ctx.model.find(id);
-                    if (!game) { return; }
-                    const GameStatus &st = ctx.model.status_of(id);
+                    const SharedGame *shared = game ? nullptr : find_shared(ctx.model, id);
+                    if (!game && !shared) { return; }
+                    const std::string name = game ? game->recipe.name : shared->name;
+                    GameStatus needsSetup;
+                    needsSetup.kind = StatusKind::NotAdded;
+                    const GameStatus &st = game ? ctx.model.status_of(id) : needsSetup;
                     // As in Carryover: a game that is not selected has no box; the selected one gets the outline.
                     if (focused)
                     {
@@ -436,13 +440,13 @@ namespace gssui
                     }
                     const int small = f.m.u(5);
                     const Rect cover{t.x + g.inner, t.y + g.inner, g.coverW, g.coverH};
-                    draw_poster(c, cover, cover_of(ctx.model, id), game->recipe.name, TextStyle{true, std::max(f.m.u(48), g.coverW / 3)}, f.m.u(8));
+                    draw_poster(c, cover, cover_of(ctx.model, id), name, TextStyle{true, std::max(f.m.u(48), g.coverW / 3)}, f.m.u(8));
                     const Badge badge = status_badge(st.kind);
                     if (size == Size::Small) { if (st.kind != StatusKind::InSync) { draw_badge(f, cover.right() - f.m.u(4), cover.y + f.m.u(4) + (c.line_height(TextStyle{true, f.m.u(18)}) + f.m.u(6)) / 2, badge.text, badge.tone); } }
                     if (st.kind == StatusKind::Syncing || st.kind == StatusKind::Checking || st.stale) { m_animated = true; }
                     int y = cover.bottom() + small;
                     const TextStyle nameStyle = {true, f.m.u(20)};
-                    const std::vector<std::string> lines = c.wrap(game->recipe.name, nameStyle, g.coverW);
+                    const std::vector<std::string> lines = c.wrap(name, nameStyle, g.coverW);
                     const int maxLines = size == Size::Small ? 1 : 2;
                     for (int i = 0; i < maxLines && i < static_cast<int>(lines.size()); ++i)
                     {
@@ -492,8 +496,23 @@ namespace gssui
                     if (m_zone == Zone::Chips && !g.chips) { m_zone = Zone::Header; }
                 }
 
+                // The list changes by itself (the shared library arrives, a sync changes the order): the cursor stays on its game instead of finding another one under it.
+                void follow(Ctx &ctx)
+                {
+                    Geo g;
+                    refresh(ctx, g);
+                    if (g.ids == m_shown) { return; }
+                    if (m_idx < static_cast<int>(m_shown.size()))
+                    {
+                        const auto at = std::find(g.ids.begin(), g.ids.end(), m_shown[static_cast<size_t>(m_idx)]);
+                        if (at != g.ids.end()) { m_idx = static_cast<int>(at - g.ids.begin()); }
+                    }
+                    m_shown = g.ids;
+                }
+
                 void library_key(Ctx &ctx, Key k)
                 {
+                    follow(ctx);
                     load_sort(ctx);
                     refresh(ctx, m_geo);
                     const Geo &g = m_geo;
@@ -536,7 +555,7 @@ namespace gssui
                             if (m_zone == Zone::Grid && m_sub == 1) { m_sub = 0; }
                             break;
                         case Key::Alt1:
-                            if (m_zone == Zone::Tools && m_tool == 0 && !m_query.empty()) { m_query.clear(); m_idx = 0; m_sub = 0; m_scroll = 0; }
+                            if (m_zone == Zone::Tools && m_tool == 0 && !m_query.empty()) { m_query.clear(); m_idx = 0; m_sub = 0; m_scroll = 0; m_shown.clear(); }
                             break;
                         case Key::Alt2: sync_all(ctx); break;
                         default: break;
@@ -569,14 +588,14 @@ namespace gssui
                     {
                         if (m_tool == 0)
                         {
-                            ctx.nav.push(make_text_input("Search", m_query, 60, [this](Ctx &c, const std::string &text) { m_query = text; m_idx = 0; m_sub = 0; m_scroll = 0; c.model.dirty = true; }));
+                            ctx.nav.push(make_text_input("Search", m_query, 60, [this](Ctx &c, const std::string &text) { m_query = text; m_idx = 0; m_sub = 0; m_scroll = 0; m_shown.clear(); c.model.dirty = true; }));
                         }
                         else
                         {
                             ctx.nav.push(make_choice_list("Sort", "", {"Sort by name", "Sort by last sync"}, m_sort,
                                 [this](Ctx &c, int index)
                                 {
-                                    m_sort = index; m_idx = 0; m_sub = 0; m_scroll = 0;
+                                    m_sort = index; m_idx = 0; m_sub = 0; m_scroll = 0; m_shown.clear();
                                     c.model.config.set("library_sort", index == 1 ? "recent" : "name");   // remembered, as Carryover remembers it
                                     c.model.save_config();
                                     c.model.dirty = true;
@@ -584,9 +603,17 @@ namespace gssui
                         }
                         return;
                     }
-                    if (m_zone == Zone::Chips) { m_filter = m_chip; m_idx = 0; m_sub = 0; m_scroll = 0; ctx.model.dirty = true; return; }
+                    if (m_zone == Zone::Chips) { m_filter = m_chip; m_idx = 0; m_sub = 0; m_scroll = 0; m_shown.clear(); ctx.model.dirty = true; return; }
                     if (m_idx >= static_cast<int>(g.ids.size())) { ctx.nav.push(make_add_game()); return; }
                     const std::string id = g.ids[static_cast<size_t>(m_idx)];
+                    if (is_shared(id))
+                    {
+                        const SharedGame *found = find_shared(ctx.model, id);
+                        if (!found) { return; }
+                        const SharedGame game = *found;
+                        if (m_sub == 0) { ctx.nav.push(make_shared_game(game.key, game.name)); } else { open_set_up(ctx, game); }
+                        return;
+                    }
                     if (m_sub == 0) { ctx.nav.push(make_game(id)); return; }
                     bool canPlay = false;
                     Tone tone = Tone::Accent;
@@ -680,6 +707,7 @@ namespace gssui
                 Tab m_tab{Tab::Library};
                 std::unique_ptr<Screen> m_settings;
                 Zone m_zone{Zone::Grid};
+                std::vector<std::string> m_shown;   // the games m_idx counts in
                 int m_idx{0}, m_sub{0}, m_head{0}, m_chip{0}, m_tool{0}, m_filter{0}, m_sort{0}, m_scroll{0}, m_cloudFocus{0};
                 std::string m_query;
                 bool m_sortLoaded{false};

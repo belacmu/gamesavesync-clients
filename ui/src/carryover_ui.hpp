@@ -50,6 +50,8 @@ namespace gssui
     /// along; else one is made on the spot (suggested save folders from the game database, the filters the library has). Remembers the link, so the first sync joins exactly
     /// this game: no matching by store id or name. Returns the recipe id, or "" with the reason.
     std::string carryover_recipe_for(Model &model, const LibraryChoice &choice, std::string &error);
+    /// Says which library game a recipe is, when the player chose the game first: its first sync joins that game, in the way the recipe keeps it.
+    void carryover_link_game(Model &model, const std::string &recipeId, const std::string &libraryId);
     /// One sentence for the add-a-game screen: what the shared library and Drive hold for this game, so the person knows what adding it here will do.
     /// With `others`, also where the other devices keep this game's saves (for "it is probably a folder of the same name here").
     std::string carryover_cloud_note(Model &model, gss::Cloud &cloud, const std::string &recipeId, std::vector<gss::carryover::Elsewhere> *others = nullptr);

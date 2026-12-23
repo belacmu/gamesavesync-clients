@@ -11,6 +11,7 @@
 #include <atomic>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -76,6 +77,8 @@ namespace gssui
             std::string m_progress;
     };
 
+    struct SharedLibrary;   // shared_games.hpp
+
     struct Model
     {
         Platform plat;
@@ -85,6 +88,9 @@ namespace gssui
         /// The pictures of the games, by game id (see covers.hpp). Only the screen thread touches this.
         struct Cover { std::shared_ptr<Image> image; bool loading{false}; bool tried{false}; double retry_at{0}; };
         std::map<std::string, Cover> covers;
+        /// The shared library's games that are not set up here, and whether to read them again (see shared_games.hpp; the screen thread's).
+        std::shared_ptr<SharedLibrary> shared;
+        bool shared_wanted{true};
         UpdateInfo update;
         bool update_wanted{false};   // this build looks for updates: the first look comes before the first sync
         std::string clock_warning;   // set at start when the clock looks wrong; never saved

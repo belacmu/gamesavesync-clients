@@ -24,6 +24,8 @@ namespace gssui
             /// The user pressed "Sync now": everything is looked at straight away.
             void sync_now();
             void sync_game_now(const std::string &id);
+            /// While a screen acts on what it found (see Screen::acting_on_saves) nothing new is started.
+            void set_foreground(bool on) { m_foreground = on; }
             /// The player's "Sync all": sync_now(), counted, so that it can be shown ("Synced 2 of 5") and stopped.
             void sync_all();
             void cancel_sync_all();
@@ -107,6 +109,7 @@ namespace gssui
             Worker &m_worker;
             std::map<std::string, Entry> m_entries;
             std::shared_ptr<Shared> m_shared;
+            bool m_foreground{false};
             bool m_running{false};          // a job of ours is out on the worker
             bool m_started{false};
             bool m_wasOnBattery{false};

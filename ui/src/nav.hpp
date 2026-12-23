@@ -39,6 +39,8 @@ namespace gssui
             virtual void hit(Ctx &, int) {}             // a click or tap on a registered hit area
             virtual void scroll(Ctx &, int) {}
             virtual void update(Ctx &, float) {}
+            /// Whether this screen has compared the saves and is still acting on it: the automatic sync waits, or it would change them in between.
+            virtual bool acting_on_saves() const { return false; }
             virtual bool animated() const { return false; }
             virtual bool modal() const { return false; }
             virtual bool uses_menu() const { return false; }    // true: this screen handles + / Start itself instead of the app quitting
@@ -80,6 +82,8 @@ namespace gssui
     // ---- screens -------------------------------------------------------------------------------------------------
     std::unique_ptr<Screen> make_home();
     std::unique_ptr<Screen> make_game(const std::string &id);
+    /// Carryover's "Delete game" questions. `recipeId` is this device's game, "" for one that is not set up here.
+    void open_delete_from_library(Ctx &ctx, const std::string &recipeId, const std::string &name, const std::string &libraryId);
     std::unique_ptr<Screen> make_sync(const std::string &id);
     /// The way into a game: look at both sides as a sync does, then start it, wait, and save to Drive when it is over (see play.hpp).
     std::unique_ptr<Screen> make_play(const std::string &id);

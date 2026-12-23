@@ -3,6 +3,7 @@
 #include "gamedb_ui.hpp"
 #include "nav.hpp"
 #include "play.hpp"
+#include "shared_games.hpp"
 #include "titles_ui.hpp"
 
 #include "gss/layout.hpp"
@@ -105,8 +106,10 @@ namespace gssui
                 AddGame() = default;
                 /// Starts at "where are the saves" for a game that is already added (Back leaves the screen).
                 explicit AddGame(const std::string &gameId) : m_state(State::Place), m_gameId(gameId), m_direct(true), m_pendingStart(true) {}
+                /// Sets up a game of the shared library: which game it is is known, so it asks how it starts here, then where its saves are.
+                explicit AddGame(const LibraryChoice &known) : m_known(std::make_shared<LibraryChoice>(known)) { m_libStarted = true; m_gameName = known.name; }
 
-                std::string title(const Model &m) const override { const GameEntry *g = m.find(m_gameId); return m_state == State::Pick || !g ? "Add a game" : g->recipe.name; }
+                std::string title(const Model &m) const override { const GameEntry *g = m.find(m_gameId); return m_known ? "Set up " + m_known->name : m_state == State::Pick || !g ? "Add a game" : g->recipe.name; }
                 bool animated() const override { return (m_state == State::Place && !m_info_done) || (m_state == State::Pick && (m_libLoading || m_titlesLoading)); }
                 void update(Ctx &ctx, float) override
                 {
@@ -148,6 +151,8 @@ namespace gssui
 
                 struct PickRow { std::string id, name, sub; bool other; bool search{false}; int lib{-1}; bool loading{false}; bool problem{false}; bool titles{false}; bool homebrew{false}; bool rom{false}; int door{0}; };
 
+                static PickRow saves_only() { return {"", "Only its saves", "Choose its save folder now; how it starts can be set later on its Edit page", false, false, -1, false, false, false, false, false, 4}; }
+
                 std::vector<PickRow> pick_rows(Ctx &ctx) const
                 {
                     std::vector<PickRow> rows;
@@ -162,6 +167,7 @@ namespace gssui
                         rows.push_back(menu);
                         rows.push_back(program);
                         rows.push_back(rom);
+                        if (m_known) { rows.push_back(saves_only()); }
                         return rows;
                     }
                     if (!ctx.model.plat.port_script_dirs.empty())
@@ -170,6 +176,7 @@ namespace gssui
                         rows.push_back({"", "A port from PortMaster", "A game installed through PortMaster, started by its launch script", false, false, -1, false, false, false, false, false, 1});
                         rows.push_back({"", "A program or script", "Any program or script on the card, started from here", false, false, -1, false, false, false, false, false, 2});
                         rows.push_back({"", "A game file in an emulator", "A ROM: its system, launcher and save folder are worked out from where it is", false, false, -1, false, false, false, false, false, 3});
+                        if (m_known) { rows.push_back(saves_only()); }
                         return rows;
                     }
                     if (carryover_enabled(ctx.model))
@@ -275,6 +282,7 @@ namespace gssui
                                 // A shortcut whose recipe is for a folder is not a game with save data: the answer for it is the folder.
                                 const std::string id = recipe_from_title(c.model, title, error);
                                 if (id.empty()) { c.nav.push(make_message("That did not work", error, Tone::Bad)); return; }
+                                if (m_known) { carryover_link_game(c.model, id, m_known->game_id); }
                                 const GameEntry *g = c.model.find(id);
                                 if (!g || !g->location) { return; }
                                 confirm_add(c, id, g->location->id, g->location->paths.empty() ? std::string() : g->location->paths[0]);
@@ -314,17 +322,24 @@ namespace gssui
                         }));
                 }
 
+                // What the game is called: asked, unless the library game being set up says it.
+                void ask_name(Ctx &ctx, const std::string &suggestion, std::function<void(Ctx &, const std::string &)> named)
+                {
+                    if (m_known) { named(ctx, m_known->name); return; }
+                    ctx.nav.push(make_text_input("What is this game called?", suggestion, 40, std::move(named)));
+                }
+
                 void rom_file(Ctx &ctx, const std::string &emulator)
                 {
                     std::string start = ctx.model.last_folder().empty() ? ctx.model.plat.browse_root : ctx.model.last_folder();
                     for (const char *guess : {"sdmc:/roms", "sdmc:/ROMs", "sdmc:/retroarch/roms"}) { if (ctx.model.last_folder().empty() && ctx.model.plat.files && ctx.model.plat.files->exists(guess)) { start = guess; break; } }
                     ctx.nav.push(make_file_picker("Choose the game file", start, {}, [this, emulator](Ctx &c, const std::string &rom)
                     {
-                        c.nav.push(make_text_input("What is this game called?", name_from_file(rom), 40, [this, emulator, rom](Ctx &c2, const std::string &name)
+                        ask_name(c, name_from_file(rom), [this, emulator, rom](Ctx &c2, const std::string &name)
                         {
                             if (name.empty()) { return; }
                             rom_program(c2, emulator, rom, name);
-                        }));
+                        });
                     }));
                 }
 
@@ -352,6 +367,7 @@ namespace gssui
                     if (folders.empty() && emulator == "RetroArch") { for (const char *guess : {"sdmc:/retroarch/saves", "sdmc:/retroarch/saves/"}) { if (ctx.model.plat.files && ctx.model.plat.files->exists(guess)) { folders.push_back(guess); break; } } }
                     const std::string id = recipe_for_rom(ctx.model, name, rom, emulator, folders, error);
                     if (id.empty()) { ctx.nav.push(make_message("That did not work", error, Tone::Bad)); return; }
+                    if (m_known) { carryover_link_game(ctx.model, id, m_known->game_id); }
                     gss::carryover::LaunchConfig launch;
                     launch.exe  = program;
                     launch.args = "{rom}";
@@ -461,20 +477,20 @@ namespace gssui
                         {
                             const std::string emulator = c.model.plat.emulator_prefix.empty() ? tag : c.model.plat.emulator_prefix + " " + tag;
                             const std::string folder   = c.model.plat.rom_saves_dir + "/" + tag;
-                            c.nav.push(make_text_input("What is this game called?", name_from_file(rom), 40, [this, emulator, rom, launcher, folder](Ctx &c2, const std::string &name)
+                            ask_name(c, name_from_file(rom), [this, emulator, rom, launcher, folder](Ctx &c2, const std::string &name)
                             {
                                 if (!name.empty()) { rom_make(c2, emulator, rom, name, launcher, {folder}); }
-                            }));
+                            });
                             return;
                         }
                         // Not a system this frontend knows by its folder: ask which emulator and which program, as on a console.
                         c.nav.push(make_text_input("What is the emulator called?", "", 40, [this, rom](Ctx &c2, const std::string &emulator)
                         {
                             if (emulator.empty()) { return; }
-                            c2.nav.push(make_text_input("What is this game called?", name_from_file(rom), 40, [this, emulator, rom](Ctx &c3, const std::string &name)
+                            ask_name(c2, name_from_file(rom), [this, emulator, rom](Ctx &c3, const std::string &name)
                             {
                                 if (!name.empty()) { rom_program(c3, emulator, rom, name); }
-                            }));
+                            });
                         }));
                     }));
                 }
@@ -498,6 +514,14 @@ namespace gssui
                 struct HomebrewOption { enum Kind { Recipe, Library, Search, Name, Given } kind; std::string id; int lib{-1}; };
                 void which_game(Ctx &ctx, const std::string &givenName)
                 {
+                    if (m_known)
+                    {
+                        std::string problem;
+                        const std::string id = carryover_recipe_for(ctx.model, *m_known, problem);
+                        if (id.empty()) { ctx.nav.push(make_message("That did not work", problem, Tone::Bad)); return; }
+                        after_named(ctx, id);
+                        return;
+                    }
                     std::vector<std::string> names;
                     std::vector<HomebrewOption> options;
                     // A game with the same name as the program comes first: from the shared library, then a recipe here.
@@ -779,6 +803,7 @@ namespace gssui
                         if (rows[static_cast<size_t>(index)].door == 1) { open_ports(ctx); return; }
                         if (rows[static_cast<size_t>(index)].door == 2) { open_script(ctx); return; }
                         if (rows[static_cast<size_t>(index)].door == 3) { open_rom_here(ctx); return; }
+                        if (rows[static_cast<size_t>(index)].door == 4) { which_game(ctx, m_known->name); return; }
                         if (rows[static_cast<size_t>(index)].loading) { return; }
                         if (rows[static_cast<size_t>(index)].problem) { m_libStarted = false; m_libError.clear(); m_choices.clear(); return; }   // try the library again
                         std::string pickedId = rows[static_cast<size_t>(index)].id;
@@ -933,6 +958,7 @@ namespace gssui
                 bool m_titlesLoading{false};
                 gss::carryover::LaunchConfig m_pendingLaunch;   // how the game being added starts on this device, until it is named
                 std::vector<std::string> m_pendingProcesses;    // the program names it runs as (what the background program watches)
+                std::shared_ptr<LibraryChoice> m_known;         // the library game being set up, when it was chosen first
                 std::shared_ptr<LibShared> m_lib;
                 bool m_libStarted{false}, m_libLoading{false};
                 std::string m_libError;
@@ -948,6 +974,23 @@ namespace gssui
                 std::shared_ptr<InfoShared> m_info{std::make_shared<InfoShared>()};
         };
     } // namespace
+
+    void set_up_game(Ctx &ctx, const LibraryChoice &choice)
+    {
+        const std::string wanted = gss::normalize_title(choice.name);
+        const bool asks = ctx.model.plat.list_titles || !ctx.model.plat.port_script_dirs.empty();
+        const bool known = std::any_of(ctx.model.games.begin(), ctx.model.games.end(), [&](const GameEntry &g)
+        {
+            // A recipe here that says how the game starts answers the first question.
+            return !g.added && g.supported && g.location && !g.location->launch.empty()
+                && ((!choice.store_app_id.empty() && g.recipe.store_app_id == choice.store_app_id) || gss::normalize_title(g.recipe.name) == wanted);
+        });
+        if (asks && !known) { ctx.nav.push(std::make_unique<AddGame>(choice)); return; }
+        std::string error;
+        const std::string id = carryover_recipe_for(ctx.model, choice, error);
+        if (id.empty()) { ctx.nav.push(make_message("That did not work", error, Tone::Bad)); return; }
+        ctx.nav.push(make_add_game_for(id));
+    }
 
     std::unique_ptr<Screen> make_add_game() { return std::make_unique<AddGame>(); }
     std::unique_ptr<Screen> make_add_game_for(const std::string &gameId) { return std::make_unique<AddGame>(gameId); }

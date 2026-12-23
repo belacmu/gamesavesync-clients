@@ -60,12 +60,15 @@ fi
 wait "$UI_BUILD_PID"
 start ui_sched    "ui scheduler tests"                                        ui    ./build/autosync
 start ui_screens  "ui golden screens, text fit, controller-only walks"        ui    ./build/uitests tests/golden.txt build/ui-shots
-start ui_play     "ui play sessions (start, wait, upload, release)"           ui    ./build/playtests
+start ui_play1    "ui play sessions, part 1 of 4 (start, wait, upload, release)" ui    env PLAY_PART=1/4 ./build/playtests
+start ui_play2    "ui play sessions, part 2 of 4 (start, wait, upload, release)" ui    env PLAY_PART=2/4 ./build/playtests
+start ui_play3    "ui play sessions, part 3 of 4 (start, wait, upload, release)" ui    env PLAY_PART=3/4 ./build/playtests
+start ui_play4    "ui play sessions, part 4 of 4 (start, wait, upload, release)" ui    env PLAY_PART=4/4 ./build/playtests
 start ui_shots    "ui screenshots"                                            ui    sh -c 'mkdir -p build/shots && ./build/screens build/shots >/dev/null'
 start ui_headless "ui headless link (what the Switch job links)"              ui    make headless
 wait
 
-report core_chain ui_build sim_build hh_mac $SWITCH_CC ui_sched ui_screens ui_play ui_shots ui_headless
+report core_chain ui_build sim_build hh_mac $SWITCH_CC ui_sched ui_screens ui_play1 ui_play2 ui_play3 ui_play4 ui_shots ui_headless
 
 # ---- phase 2: the virtual Switch alone (it is timing based, and fails spuriously on a busy machine) ----
 echo "== virtual Switch (real job on a strict libnx stand-in), alone"

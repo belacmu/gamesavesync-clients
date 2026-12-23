@@ -434,6 +434,7 @@ namespace gssui
         config.set("games", games_);
         save_config();
         if (GameEntry *game = find(id)) { game->added = true; game->root = root; if (const gss::Location *l = game->recipe.find_location(locationId)) { game->location = l; } }
+        shared_wanted = true;
         dirty = true;
     }
 
@@ -446,6 +447,7 @@ namespace gssui
         if (GameEntry *game = find(id)) { game->added = false; game->root.clear(); }
         status.erase(id);
         if (plat.files) { plat.files->remove(plat.data_dir, "held-" + id + ".txt"); }   // added again later, it starts clean
+        shared_wanted = true;
         dirty = true;
     }
 

@@ -6,6 +6,7 @@
 #include "screenshot.hpp"
 #include "gssui/app.hpp"
 #include "../src/carryover_ui.hpp"
+#include "../src/shared_games.hpp"
 #include "../src/chrome.hpp"
 #include "../src/covers.hpp"
 #include "testimages.hpp"
@@ -178,9 +179,20 @@ namespace
     }
 } // namespace
 
+// The scenarios below stand on their own, so they can be run in parts at the same time: PLAY_PART=2/4 runs every fourth one, starting with the second. Without it, all run.
+bool part()
+{
+    static int next = 0;
+    static const char *spec = std::getenv("PLAY_PART");
+    int k = 1, n = 1;
+    if (spec && (std::sscanf(spec, "%d/%d", &k, &n) != 2 || n < 1 || k < 1 || k > n)) { std::printf("PLAY_PART is not k/n\n"); std::exit(2); }
+    return next++ % n == k - 1;
+}
+
 int main()
 {
     // ---- the game screen offers Play only where this device can start the game and the recipe says how ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device with(cloud, clock, "Handheld", "dev-a");
@@ -192,6 +204,7 @@ int main()
     }
 
     // ---- the whole session: sync before, lock, start, wait, upload, release ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -228,6 +241,7 @@ int main()
     }
 
     // ---- a newer save from another device is downloaded before the game starts ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a"), b(cloud, clock, "Switch", "dev-b", false);
@@ -258,6 +272,7 @@ int main()
     }
 
     // ---- this device's saves are gone while Drive has them: "Delete the cloud saves", never "Keep this device" ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -287,6 +302,7 @@ int main()
     }
 
     // ---- "Cancel upload" after the game, and "Cancel sync" while a "Sync all" runs ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -336,6 +352,7 @@ int main()
     }
 
     // ---- renaming a game: here, into the shared library, and picking up a rename made elsewhere ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -368,6 +385,7 @@ int main()
     }
 
     // ---- "Back up saves to the cloud" can be turned off, and then an upload makes no backup ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -380,6 +398,7 @@ int main()
     }
 
     // ---- cloud backups off: the copy a download keeps on this device is listed under Backups, can be restored and deleted, and cannot be pinned ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         clock.time = 1795000000;
@@ -426,6 +445,7 @@ int main()
     }
 
     // ---- both devices changed the save: the player chooses before the game starts ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a"), b(cloud, clock, "Switch", "dev-b", false);
@@ -479,6 +499,7 @@ int main()
     }
 
     // ---- another device has the game open: the player is asked ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -505,6 +526,7 @@ int main()
     }
 
     // ---- a game that cannot be started leaves nothing behind ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -519,6 +541,7 @@ int main()
     }
 
     // ---- the cloud is down when the game closes: the next program that runs finishes the session ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -540,6 +563,7 @@ int main()
     }
 
     // ---- the app is killed while the game runs: nobody is looking after the session, and the game closes ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -564,6 +588,7 @@ int main()
     }
 
     // ---- a Switch title is started by its title id, with no launch settings in the recipe, and the app ends so the system can start it ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         const char *title = R"RCP({"schema":1,"id":"insaniquarium","name":"Insaniquarium Deluxe","locations":[
@@ -577,6 +602,7 @@ int main()
     }
 
     // ---- Carryover's client way: the games come from the shared library, and a game joins the one the PC set up, whatever the names and ids ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         // The PC's own game: not from Steam (no store id), its own name, its own odd folder.
@@ -666,6 +692,7 @@ int main()
     }
 
     // ---- the games installed on a console can be added with no recipe; a recipe that knows a title is used for it ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         const char *known = R"RCP({"schema":1,"id":"stardew-valley","name":"Stardew Valley","locations":[
@@ -728,6 +755,7 @@ int main()
     }
 
     // ---- leaving: + quits from anywhere, as homebrew does; on the on-screen keyboard it only finishes typing ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device d(cloud, clock, "Desktop", "dev-q", false, false);
@@ -747,6 +775,7 @@ int main()
     }
 
     // ---- adding a game another device already has: its folder's ending is shown, and a folder of the same name here is offered first ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         const char *pcRecipe = R"RCP({"schema":1,"id":"insaniquarium","name":"Insaniquarium (my copy)","locations":[
@@ -811,6 +840,7 @@ int main()
     }
 
     // ---- on a Switch the shared library offers only what can work there; a shortcut's title maps to the recipe that starts it ----
+    if (part())
     {
         MemoryFiles disk, cloud; gss::FakeClock clock; gss::ZlibCodec codec;
         Service service(cloud);
@@ -850,7 +880,50 @@ int main()
         check(title_hint(model, "01006F8002326000").empty(), "a title nothing knows says nothing: it is kept as the console's own copy");
     }
 
+    // ---- the shared library's games that are not set up here are listed, kept for the next (offline) start, and "Set up" leads to that very game ----
+    if (part())
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        cloud.put("/cloud", "library.json", R"LIB({"version":2,"games":[
+          {"id":"c1","name":"Celeste","storeAppId":"504230","slots":[{"key":"saves","label":"Saves"}],"devices":{"pc-1":{"deviceName":"Desktop","paths":{"saves":"/c"}}}},
+          {"id":"i1","name":"Insaniquarium Deluxe","slots":[{"key":"saves","label":"Saves"}],"devices":{"pc-1":{"deviceName":"Desktop","paths":{"saves":"/i"}}}},
+          {"id":"t1","name":"Thrown Away","deleted":true,"deletedAt":"2026-12-01T00:00:00Z","slots":[{"key":"saves","label":"Saves"}],"devices":{}}],
+          "devices":{"pc-1":{"name":"Desktop","platform":"linux"}}})LIB");
+        Device d(cloud, clock, "Handheld", "dev-h", false);
+        d.disk.put("/celeste/Saves", "0.celeste", "summit");
+        d.settle(); d.wait(2000);
+        auto names = [&]() { std::string out; for (const SharedGame &g : shared_games(d.app->model())) { out += g.name + ";"; } return out; };
+        check(names() == "Celeste;", "the game not set up here is listed; the added one and the deleted one are not: " + names());
+        std::string text;
+        check(d.disk.read("/data", "shared-games.json", text), "the list is kept on the device");
+        d.kill(); d.service.down = true; d.start();
+        d.wait(500);
+        check(names() == "Celeste;", "and is there again without a connection: " + names());
+        d.kill(); d.service.down = false; d.start();
+        d.settle(); d.wait(1500);
+        const SharedGame *found = find_shared(d.app->model(), "shared:c1");
+        check(found && found->ways.size() == 1, "it is found by its key");
+        if (found)
+        {
+            std::string error;
+            const std::string id = carryover_recipe_for(d.app->model(), found->ways[0], error);
+            check(!id.empty(), "setting it up makes the game here: " + error);
+            check(names() == "Celeste;", "until its folder is chosen it still needs setting up: " + names());
+            const GameEntry *g = d.app->model().find(id);
+            if (g && g->location) { d.app->model().set_root(id, g->location->id, "/celeste/Saves"); d.app->model().revision++; }
+            check(names().empty(), "then it is this device's game: " + names());
+            clock.time += 5;
+            d.settle(); d.wait(2000);
+            std::string up;
+            check(cloud.read("/cloud", "games/c1/current/saves/0.celeste", up) && up == "summit", "and its saves go to that very game on Drive");
+            d.app->model().remove_game(id);
+            d.wait(1500);
+            check(names() == "Celeste;", "no longer synced here, it needs setting up again: " + names());
+        }
+    }
+
     // ---- a homebrew program's shortcut on a console: its saves are in a folder, the game is named from the library, and the shortcut is how it starts ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         cloud.put("/cloud", "library.json", R"LIB({"version":2,"games":[
@@ -914,6 +987,7 @@ int main()
     }
 
     // ---- a homebrew program file on the SD card: found by its .nro, named from the file, started by its path ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device sw(cloud, clock, "Switch", "dev-s", true, true, "{}", false, false);
@@ -944,6 +1018,7 @@ int main()
     }
 
     // ---- a game already added, with no way to start it: "How it starts" in its More menu sets one (and Play appears) ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         std::string recipe = RECIPE_NO_LAUNCH;
@@ -1052,6 +1127,7 @@ int main()
     }
 
     // ---- a handheld: the same three doors; a port is found by its launch script and started through the frontend's launcher ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device hh(cloud, clock, "Handheld", "dev-h", true, false, "{}", false, false);
@@ -1100,6 +1176,7 @@ int main()
     }
 
     // ---- covers: found once, kept on the device, never needed twice ----
+    if (part())
     {
         struct PicHttp : gss::Http
         {
@@ -1173,6 +1250,7 @@ int main()
     }
 
     // ---- the folder pickers only offer places this device has (a missing one just says it cannot be opened) ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device hh(cloud, clock, "Handheld", "dev-h", true, false, "{}", false, false);
@@ -1185,6 +1263,7 @@ int main()
     }
 
     // ---- cloud backups follow Carryover's own setting in its layout; a game not looked at yet says "Checking", never "never synced" ----
+    if (part())
     {
         struct RetService : Service
         {
@@ -1220,6 +1299,7 @@ int main()
     }
 
     // ---- the pieces of the homebrew and ROM doors ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device sw(cloud, clock, "Switch", "dev-s", true, true, "{}", false, false);
@@ -1246,6 +1326,7 @@ int main()
     }
 
     // ---- a homebrew port on the Switch, started through its HOME-menu shortcut (a forwarder is a title of its own) ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         const char *port = R"RCP({"schema":1,"id":"insaniquarium","name":"Insaniquarium Deluxe","locations":[
@@ -1272,6 +1353,7 @@ int main()
     }
 
     // ---- a system that starts the game itself (the Switch): the program does not wait ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Switch", "dev-s", true, true);
@@ -1295,6 +1377,7 @@ int main()
     }
 
     // ---- the console starts the app again when the game closes: the session is finished on its own screen, as when the app waited, not quietly behind the home screen ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Switch", "dev-s", true, true);
@@ -1318,6 +1401,7 @@ int main()
     }
 
     // ---- a homebrew program started from the app by its file (reVC): no title of its own, so the session lasts while the loader's title is up, not 90 s ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         const char *port = R"RCP({"schema":1,"id":"insaniquarium","name":"Insaniquarium Deluxe","locations":[
@@ -1343,6 +1427,7 @@ int main()
     }
 
     // ---- the same program closed from the HOME menu ("close software"): the title is gone and the app is never brought back; the background program finishes the session ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         const char *port = R"RCP({"schema":1,"id":"insaniquarium","name":"Insaniquarium Deluxe","locations":[
@@ -1367,6 +1452,7 @@ int main()
     }
 
     // ---- a SHORT session on the Switch: the game closes long before the 90 s grace time is over; the upload must not wait for it ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Switch", "dev-s", true, true);
@@ -1387,6 +1473,7 @@ int main()
     }
 
     // ---- a game started outside the app (the system's menu, a shortcut): the background program watches ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a", false);
@@ -1421,6 +1508,7 @@ int main()
     }
 
     // ---- ... another device already holds the lock: it is left alone, the player is told ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device b(cloud, clock, "Switch", "dev-b", true, true);
@@ -1445,6 +1533,7 @@ int main()
     }
 
     // ---- ... no connection at the start or at the end ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a", false);
@@ -1468,6 +1557,7 @@ int main()
     }
 
     // ---- ... the app's own play session is not taken over ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Handheld", "dev-a");
@@ -1484,6 +1574,7 @@ int main()
     }
 
     // ---- ... a platform that does not watch behaves as before ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device a(cloud, clock, "Mac", "dev-m", false);
@@ -1495,6 +1586,7 @@ int main()
     }
 
     // ---- restoring an older save: the game screen offers it, lists Drive's backups, and puts the chosen one back everywhere ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         clock.time = 1795000000;
@@ -1564,6 +1656,7 @@ int main()
     }
 
     // ---- the library: search and sort (as in Carryover's library: a search field, and sort by name or by last sync) ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device d(cloud, clock, "Handheld", "dev-a", false);
@@ -1635,6 +1728,7 @@ int main()
     }
 
     // ---- Carryover's Trash: a game is deleted from the library on its page, shows up in Settings > Trash, can be restored or deleted for good ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device d(cloud, clock, "Handheld", "dev-a", false);
@@ -1819,6 +1913,7 @@ int main()
     }
 
     // ---- Carryover's Devices page: forget a device, and "This is me" takes over an earlier install's settings ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device d(cloud, clock, "Handheld", "dev-a", false);
@@ -1905,6 +2000,7 @@ int main()
     }
 
     // ---- the Saves card: a game's save locations (names, filters, other devices' folders), and removing one ----
+    if (part())
     {
         MemoryFiles cloud; gss::FakeClock clock;
         Device d(cloud, clock, "Handheld", "dev-a", false);
@@ -2033,6 +2129,7 @@ int main()
     }
 
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----
+    if (part())
     {
         auto layout = [&](const std::string &configText, bool &written, std::string &deviceId) {
             MemoryFiles disk, cloud; gss::FakeClock clock; gss::ZlibCodec codec;

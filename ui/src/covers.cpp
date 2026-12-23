@@ -1,6 +1,7 @@
 #include "covers.hpp"
 
 #include "art.hpp"
+#include "shared_games.hpp"
 
 #include "gss/gamedb.hpp"
 
@@ -97,14 +98,14 @@ namespace gssui
         }
         if (ctx.worker.busy() || !model.plat.files) { return; }
         const double now = model.plat.clock ? model.plat.clock->now() : 0;
-        for (const GameEntry &game : model.games)
+        std::vector<CoverSource> wanted;
+        for (const GameEntry &game : model.games) { if (game.added) { wanted.push_back(CoverSource{game.recipe.id, game.recipe.name, game.recipe.store_app_id, "", ""}); } }
+        for (const SharedGame &game : shared_games(model)) { wanted.push_back(CoverSource{game.key, game.name, game.store_app_id, "", ""}); }
+        for (CoverSource &source : wanted)
         {
-            if (!game.added) { continue; }
-            Model::Cover &cover = model.covers[game.recipe.id];
+            Model::Cover &cover = model.covers[source.game_id];
             if (cover.image || cover.loading || (cover.tried && now < cover.retry_at)) { continue; }
             cover.loading = true;
-            CoverSource source;
-            source.game_id = game.recipe.id; source.name = game.recipe.name; source.steam_id = game.recipe.store_app_id;
             source.data_dir = model.plat.data_dir; source.gamedb_root = model.gamedb_root();
             auto job = std::make_shared<CoverJob>();
             job->game_id = source.game_id;

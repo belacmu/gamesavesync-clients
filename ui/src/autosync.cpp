@@ -48,6 +48,7 @@ namespace gssui
     {
         release_holds();
         sync_now();
+        m_model.shared_wanted = true;   // Carryover reads the shared library with it
         m_batch.clear();
         for (const GameEntry &g : m_model.games) { if (g.added && g.supported) { m_batch.insert(g.recipe.id); } }
         m_batchTotal = static_cast<int>(m_batch.size());
@@ -476,7 +477,7 @@ namespace gssui
             }
             m_menuWas = visible;
         }
-        if (!enabled() || m_worker.busy() || m_running) { return; }
+        if (!enabled() || m_worker.busy() || m_running || m_foreground) { return; }
         // The first look for an update comes before the first sync (it may say this version must not sync). If that look cannot happen, 90 s at most.
         if (m_model.update_wanted && (m_model.update.state == UpdateInfo::State::Unknown || m_model.update.state == UpdateInfo::State::Checking))
         {

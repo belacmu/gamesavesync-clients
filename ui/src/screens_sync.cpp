@@ -68,6 +68,7 @@ namespace gssui
                     if (resume) { m_state = State::Finishing; m_started = true; }
                 }
                 std::string title(const Model &m) const override { const GameEntry *g = m.find(m_id); return g ? std::string(m_play ? "Play: " : "Sync: ") + g->recipe.name : (m_play ? "Play" : "Sync"); }
+                bool acting_on_saves() const override { return (m_state == State::Checking && m_started) || m_state == State::Working || m_state == State::Starting; }
                 bool animated() const override { return m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing; }
 
                 std::vector<Hint> hints(const Model &m) const override
@@ -1239,7 +1240,8 @@ namespace gssui
                                     [l](Model &m, std::string &error) { std::string gameId; return carryover_restore_leftover(m, l.key, gameId, error); },
                                     [finished, name](Ctx &c2, bool ok, const std::string &problem)
                                     {
-                                        finished(c2, ok, problem, name + " is back in the shared library. Its saves are still on Drive. To use it on this device, choose Add game on the Library screen and say where its saves are.");
+                                        finished(c2, ok, problem, name + " is back in the shared library. Its saves are still on Drive. To use it on this device, choose Set up on the Library screen.");
+                                        c2.model.shared_wanted = true;
                                     }));
                                 return;
                             }
@@ -1264,7 +1266,8 @@ namespace gssui
                                 [game](Model &m, std::string &error) { return carryover_restore_game(m, game.id, error); },
                                 [finished, game](Ctx &c2, bool ok, const std::string &problem)
                                 {
-                                    finished(c2, ok, problem, game.name + " is back in the shared library with all its settings. To use it on this device, choose Add game on the Library screen.");
+                                    finished(c2, ok, problem, game.name + " is back in the shared library with all its settings. To use it on this device, choose Set up on the Library screen.");
+                                    c2.model.shared_wanted = true;
                                 }));
                             return;
                         }

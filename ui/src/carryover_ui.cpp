@@ -108,18 +108,22 @@ namespace gssui
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             const gss::Json file = load_file(model);
-            for (const auto &[id, entry] : file.get("games").members()) { mine.insert(entry.get("game_id").str()); mine.insert(entry.get("link_game_id").str()); }
+            for (const auto &[id, entry] : file.get("games").members())
+            {
+                const GameEntry *here = model.find(id);
+                if (!here || !here->added) { continue; }   // picked once and left, or no longer synced here
+                mine.insert(entry.get("game_id").str()); mine.insert(entry.get("link_game_id").str());
+            }
         }
-        const std::string deviceId = model.device_id();
         for (const gss::carryover::GameInfo &game : library.games())
         {
-            if (library.set_up_on(game.id, deviceId) || mine.count(game.id)) { continue; }
+            if (mine.count(game.id)) { continue; }   // one this device has settings for but no longer lists (restored, taken over, stopped) is offered too: Carryover lists them all
             auto where_of = [&](const std::string &emulatorId)
             {
                 const std::vector<std::string> names = library.setup_devices(game.id, emulatorId);
                 std::string text;
-                for (const std::string &n : names) { text += (text.empty() ? "" : ", ") + n; }
-                return text.empty() ? std::string("Not set up on any device yet") : "Set up on " + text;
+                for (const std::string &n : names) { if (n != model.device()) { text += (text.empty() ? "" : ", ") + n; } }
+                return text.empty() ? std::string("Not set up on any other device") : "Set up on " + text;
             };
             auto filters = [](const std::vector<gss::carryover::SlotInfo> &slots, LibraryChoice &row)
             {
@@ -217,6 +221,18 @@ namespace gssui
         }
         model.dirty = true;
         return id;
+    }
+
+    void carryover_link_game(Model &model, const std::string &recipeId, const std::string &libraryId)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        gss::Json file = load_file(model);
+        gss::Json games = file.get("games").is_object() ? file.get("games") : gss::Json::object();
+        gss::Json entry = games.get(recipeId).is_object() ? games.get(recipeId) : gss::Json::object();
+        entry.set("link_game_id", libraryId);
+        games.set(recipeId, entry);
+        file.set("games", games);
+        save_file(model, file);
     }
 
     namespace

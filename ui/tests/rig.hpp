@@ -314,5 +314,20 @@ inline void walk_screens(const std::function<void(Rig &, const std::string &)> &
             rig.presses({Key::Down, Key::Accept});
             onShot(rig, "backups-device-copy");
         }
+        {   // the shared library's games that are not set up here
+            Rig rig(true);
+            rig.cloudDisk.put("/cloud", "library.json", R"LIB({"version":2,"games":[
+              {"id":"c1","name":"Celeste","storeAppId":"504230","slots":[{"key":"saves","label":"Saves"}],"devices":{"pc-1":{"deviceName":"Desktop","paths":{"saves":"/c"}}}},
+              {"id":"z1","name":"Zelda: Link's Awakening","slots":[{"key":"saves","label":"Saves"}],"emulators":[{"emulatorId":"retroarch","slots":[{"key":"saves","label":"Saves"}]}],
+               "devices":{"pc-1":{"deviceName":"Desktop","paths":{"saves":"/z"},"emulators":{"retroarch":{"paths":{"saves":"/r"}}}}}}],
+              "emulators":[{"id":"retroarch","name":"RetroArch","preset":"retroarch","devices":{}}],"devices":{"pc-1":{"name":"Desktop","platform":"linux"}}})LIB");
+            rig.settle(); rig.settle();
+            onShot(rig, "library-needs-setup");
+            rig.press(Key::Left); rig.press(Key::Accept);   // the cursor stayed on the game it was on; Celeste came in before it
+            onShot(rig, "shared-game-page");
+            rig.press(Key::Accept);
+            rig.settle();
+            onShot(rig, "shared-game-place");
+        }
 }
 } // namespace gssui_test

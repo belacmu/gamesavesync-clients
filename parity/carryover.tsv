@@ -467,7 +467,7 @@ done	text	No games match “{{.Query}}”.	ui/pages/library/view.go
 done	text	No game can be played on this device yet. Set one up to play it here.	ui/pages/library/view.go
 done	text	Nothing needs attention.	ui/pages/library/view.go
 done	text	{{.Count}} game has not been synced yet.	ui/pages/library/view.go
-missing	text	Set up	ui/pages/library/view.go	the library lists only games set up here; others are reached through Add game
+done	text	Set up	ui/pages/library/view.go
 done	text	Starting…	ui/pages/session/view.go
 done	text	Sync saves	ui/pages/session/view.go
 done	text	Upload saves	ui/pages/session/view.go
