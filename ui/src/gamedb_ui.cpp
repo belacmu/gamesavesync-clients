@@ -31,6 +31,45 @@ namespace gssui
         return db.get();
     }
 
+    SuggestResult suggest_saves(Model &model, const std::string &steamId, const std::string &name)
+    {
+        SuggestResult result;
+        const std::string root = model.gamedb_root();
+        gss::DbGame game;
+        if (root.empty() || !gss::find_in_file(*model.plat.files, root, "games.tsv", steamId, name, game)) { return result; }
+        result.matched = game.name;
+        gss::DbEnv env;
+        env.home = model.plat.home_dir;
+        env.search_roots = model.plat.save_search_roots;
+        for (const gss::SaveSpot &spot : gss::save_spots(*model.plat.files, game, env, 12))
+        {
+            SaveSuggestion s;
+            s.folder = spot.folder; s.include = spot.include; s.exists = spot.exists;
+            std::vector<gss::FileEntry> files;
+            if (s.exists && model.plat.files->list(spot.folder, files))
+            {
+                for (const gss::FileEntry &file : files)
+                {
+                    if (!s.include.empty() && !gss::matches_any(s.include, file.path)) { continue; }
+                    ++s.files; s.bytes += file.size; s.newest = std::max(s.newest, file.mtime);
+                }
+            }
+            result.suggestions.push_back(std::move(s));
+        }
+        std::stable_sort(result.suggestions.begin(), result.suggestions.end(), [](const SaveSuggestion &a, const SaveSuggestion &b)
+        {
+            if ((a.files > 0) != (b.files > 0)) { return a.files > 0; }
+            return a.exists && !b.exists;
+        });
+        return result;
+    }
+
+    std::string suggestion_state(const SaveSuggestion &s, double now)
+    {
+        if (s.files > 0) { return "found - " + std::to_string(s.files) + (s.files == 1 ? " file - " : " files - ") + size_text(s.bytes) + (s.newest > 0 ? " - " + ago_text(now, static_cast<double>(s.newest)) : std::string()); }
+        return s.exists ? "Folder exists, no saves" : "Not on this device";
+    }
+
     std::string recipe_from_db(Model &model, const gss::DbGame &game, std::string &error)
     {
         std::string id = gss::slug(game.name);

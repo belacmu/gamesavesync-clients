@@ -69,6 +69,7 @@ namespace gssui
                 }
                 std::string title(const Model &m) const override { const GameEntry *g = m.find(m_id); return g ? std::string(m_play ? "Play: " : "Sync: ") + g->recipe.name : (m_play ? "Play" : "Sync"); }
                 bool acting_on_saves() const override { return (m_state == State::Checking && m_started) || m_state == State::Working || m_state == State::Starting; }
+                bool busy_working() const override { return m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing; }
                 bool animated() const override { return m_state == State::Checking || m_state == State::Working || m_state == State::Starting || m_state == State::Playing || m_state == State::Finishing; }
 
                 std::vector<Hint> hints(const Model &m) const override
@@ -775,6 +776,7 @@ namespace gssui
                     : m_title(std::move(title)), m_text(std::move(text)), m_job(std::move(job)), m_done(std::move(done)) {}
                 std::string title(const Model &) const override { return m_title; }
                 bool animated() const override { return true; }
+                bool busy_working() const override { return true; }
                 void draw(Frame &f, Rect content, Ctx &) override
                 {
                     draw_spinner(f, content.w / 2, content.y + content.h / 2 - f.m.u(20), f.m.u(80));
@@ -1035,15 +1037,6 @@ namespace gssui
                 std::vector<gss::carryover::DeviceSummary> m_others;
                 std::shared_ptr<DevicesShared> m_shared;
         };
-
-        std::string size_text(uint64_t bytes)
-        {
-            char buffer[32];
-            if (bytes < 1024) { std::snprintf(buffer, sizeof(buffer), "%llu bytes", static_cast<unsigned long long>(bytes)); }
-            else if (bytes < 1024 * 1024) { std::snprintf(buffer, sizeof(buffer), "%.1f KB", static_cast<double>(bytes) / 1024.0); }
-            else { std::snprintf(buffer, sizeof(buffer), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0)); }
-            return buffer;
-        }
 
         // Carryover's Trash page: the games deleted from the shared library, restorable for 30 days with all their settings, and the "Leftover cloud saves": cloud
         // folders no game uses. Restoring and deleting change the shared library (or Drive) for every device. Emulators in the trash are not here yet (see PARITY.md).

@@ -451,6 +451,15 @@ namespace gssui
         dirty = true;
     }
 
+    std::string size_text(uint64_t bytes)
+    {
+        char buffer[32];
+        if (bytes < 1024) { std::snprintf(buffer, sizeof(buffer), "%llu bytes", static_cast<unsigned long long>(bytes)); }
+        else if (bytes < 1024 * 1024) { std::snprintf(buffer, sizeof(buffer), "%.1f KB", static_cast<double>(bytes) / 1024.0); }
+        else { std::snprintf(buffer, sizeof(buffer), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0)); }
+        return buffer;
+    }
+
     std::string ago_text(double now, double then)
     {
         const double d = now - then;

@@ -96,6 +96,7 @@ int main(int argc, char **argv)
         {
             if (rig.app->screen_depth() != 1) { ++stuck; check(false, "seed " + std::to_string(seed) + ": 25 presses of B did not get back to the home screen"); continue; }
             rig.press(Key::Menu);
+            if (!rig.app->wants_quit() && rig.app->screen_title() == "Close GameSaveSync?") { rig.press(Key::Right); rig.press(Key::Accept); }   // a sync is running: it asks
             check(rig.app->wants_quit(), "seed " + std::to_string(seed) + ": + on the home screen did not quit");
         }
         else { check(true, ""); }

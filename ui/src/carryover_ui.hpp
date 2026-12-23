@@ -113,7 +113,8 @@ namespace gssui
     /// Removes a save location (the game keeps at least one) and this device's folder for it. Its cloud saves stay and show as a leftover if nothing uses them.
     bool carryover_remove_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, std::string &error);
     /// Adds a save location with this device's folder for it; the game then syncs both.
-    bool carryover_add_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &label, const std::string &path, std::string &error);
+    bool carryover_add_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &label, const std::string &path, std::string &error,
+                                     const std::vector<std::string> &include = {});
     /// This device's folder for one of the game's other save locations ("" takes it away: the location is then not synced here).
     bool carryover_set_save_location_folder(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &key, const std::string &path, std::string &error);
 

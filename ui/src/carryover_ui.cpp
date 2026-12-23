@@ -734,12 +734,17 @@ namespace gssui
         return ok;
     }
 
-    bool carryover_add_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &label, const std::string &path, std::string &error)
+    bool carryover_add_save_location(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &label, const std::string &path, std::string &error,
+                                     const std::vector<std::string> &include)
     {
         const std::string emulatorId = carryover_emulator_id(model, gameId);
         const gss::carryover::DeviceRef device{model.device_id(), model.device(), os_of(model)};
         std::string key;
-        const bool ok = edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.add_slot(libraryId, emulatorId, label, device, path, now, key, e); return e.empty(); }, error);
+        const bool ok = edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) 
+        {
+            if (library.add_slot(libraryId, emulatorId, label, device, path, now, key, e) && !include.empty()) { library.edit_slot(libraryId, emulatorId, key, label, include, {}, now, e); }
+            return e.empty();
+        }, error);
         if (ok) { carryover_refresh_binding(model, gameId); }
         return ok;
     }

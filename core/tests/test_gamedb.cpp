@@ -94,6 +94,14 @@ void test_gamedb()
     CHECK(spots.size() == 1 && spots[0].folder == "/home/deck/.dsiii/saves");
     // no home, no roots: nothing to offer, and no crash
     CHECK(save_spots(dev, *db.find("413150", ""), DbEnv{}).empty());
+    {   // a file named in the manifest is its folder and a filter; two entries for one folder are one place
+        DbGame game; game.name = "Files"; game.paths = {"<home>/Files/save.dat", "<home>/Files/*.cfg", "<home>/Whole", "<home>/Whole/x.sav"};
+        DbEnv home; home.home = "/h";
+        const std::vector<SaveSpot> made = save_spots(dev, game, home);
+        CHECK(made.size() == 2);
+        CHECK(made.size() == 2 && made[0].folder == "/h/Files" && made[0].include == (std::vector<std::string>{"save.dat", "*.cfg"}));
+        CHECK(made.size() == 2 && made[1].folder == "/h/Whole" && made[1].include.empty());
+    }
     // a one-word folder is not searched for in the roots (it would match anything)
     DbGame generic{"G", "1", {"<home>/saves"}};
     DbEnv roots; roots.search_roots = {"/ports/.ports"};

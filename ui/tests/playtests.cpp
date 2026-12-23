@@ -8,6 +8,7 @@
 #include "../src/carryover_ui.hpp"
 #include "../src/shared_games.hpp"
 #include "../src/chrome.hpp"
+#include "../src/gamedb_ui.hpp"
 #include "../src/covers.hpp"
 #include "testimages.hpp"
 #include "../src/model.hpp"
@@ -920,6 +921,66 @@ int main()
             d.wait(1500);
             check(names() == "Celeste;", "no longer synced here, it needs setting up again: " + names());
         }
+    }
+
+    // ---- the known save locations of a game: looked at on this device, and one added as a location of its own with its filters ----
+    if (part())
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device d(cloud, clock, "Handheld", "dev-h", false);
+        d.disk.put("/recipes", "games.tsv", "# gss-gamedb 1: a small test file\nInsaniquarium Deluxe\t3320\t<home>/insaniq/none|<home>/insaniq/empty|<home>/insaniq/tanks/*.tank\n");
+        d.disk.put("/home/me/insaniq/tanks", "a.tank", "fish"); d.disk.put("/home/me/insaniq/tanks", "log.txt", "x"); d.disk.put("/home/me/insaniq/empty/sub", "x", "x");
+        d.disk.data.erase("/home/me/insaniq/empty/sub/x"); d.disk.roots.insert("/home/me/insaniq/empty");
+        d.settle(); d.wait(1500);
+        Model &m = d.app->model();
+        const SuggestResult r = suggest_saves(m, "", "insaniquarium deluxe");
+        check(r.matched == "Insaniquarium Deluxe" && r.suggestions.size() == 3, "the game and its places are known: " + std::to_string(r.suggestions.size()));
+        if (r.suggestions.size() == 3)
+        {
+            check(r.suggestions[0].files == 1 && r.suggestions[0].include == std::vector<std::string>{"*.tank"}, "the one with saves comes first, counting only what its filter lets through");
+            check(suggestion_state(r.suggestions[0], 0).compare(0, 14, "found - 1 file") == 0, suggestion_state(r.suggestions[0], 0));
+            check(suggestion_state(r.suggestions[1], 0) == "Folder exists, no saves" && suggestion_state(r.suggestions[2], 0) == "Not on this device", "then the folder without saves, then the one that is not there");
+            check(suggest_saves(m, "", "Something Else").matched.empty(), "a game it does not know has none");
+            const std::string libraryId = carryover_library_id(m, "insaniquarium");
+            std::string error;
+            check(carryover_add_save_location(m, "insaniquarium", libraryId, "tanks", r.suggestions[0].folder, error, {"*.tank", "*.tank/**"}), "it is added as another location: " + error);
+            std::vector<SaveLocation> locations;
+            check(carryover_read_save_locations(m, "insaniquarium", libraryId, locations, error) && locations.size() == 2 && locations[1].include.size() == 2 && locations[1].here == r.suggestions[0].folder, "with its folder here and its filters");
+            m.revision++; clock.time += 5;
+            d.settle(); d.wait(2000);
+            std::string up;
+            check(cloud.read("/cloud", "games/" + libraryId + "/current/tanks/a.tank", up) && !cloud.read("/cloud", "games/" + libraryId + "/current/tanks/log.txt", up), "and its files are synced, the others not");
+        }
+    }
+
+    // ---- leaving the program: at once when nothing is going on, after a question (that starts on "Keep open") while a sync runs ----
+    if (part())
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device d(cloud, clock, "Handheld", "dev-h", false);
+        d.settle();
+        d.set_save("more"); clock.time += 100;
+        d.app->model().revision++;
+        d.settle();
+        d.service.held = true;
+        d.app->sync_now();
+        d.pump([&]() { return d.app->busy(); }, 2000);
+        for (int i = 0; i < 20; ++i) { d.app->update(0.016f); }
+        check(d.app->busy(), "(setup) a sync is waiting for the connection");
+        d.press(Key::Menu);
+        check(!d.app->wants_quit() && d.app->screen_title() == "Close GameSaveSync?", "while a sync runs it asks: " + d.app->screen_title());
+        d.press(Key::Menu);
+        check(!d.app->wants_quit() && d.app->screen_depth() == 2, "once");
+        d.press(Key::Accept);
+        check(!d.app->wants_quit() && d.app->screen_depth() == 1, "it starts on Keep open");
+        d.press(Key::Menu); d.press(Key::Right); d.press(Key::Accept);
+        check(d.app->wants_quit(), "Close anyway closes");
+        d.service.held = false;
+        d.settle();
+        d.app->model().quit = false;
+        d.wait(500);
+        d.press(Key::Menu);
+        check(d.app->wants_quit(), "with nothing going on it closes at once");
     }
 
     // ---- a homebrew program's shortcut on a console: its saves are in a folder, the game is named from the library, and the shortcut is how it starts ----

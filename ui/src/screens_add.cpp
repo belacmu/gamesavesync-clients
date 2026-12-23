@@ -21,15 +21,6 @@ namespace gssui
 {
     namespace
     {
-        std::string size_text(uint64_t bytes)
-        {
-            char buffer[32];
-            if (bytes < 1024) { std::snprintf(buffer, sizeof(buffer), "%llu bytes", static_cast<unsigned long long>(bytes)); }
-            else if (bytes < 1024 * 1024) { std::snprintf(buffer, sizeof(buffer), "%.1f KB", static_cast<double>(bytes) / 1024.0); }
-            else { std::snprintf(buffer, sizeof(buffer), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0)); }
-            return buffer;
-        }
-
         std::string last_part(const std::string &path)
         {
             std::string p = path;
@@ -46,6 +37,7 @@ namespace gssui
             std::vector<gss::carryover::Elsewhere> others;   // where the other devices keep this game's saves
             std::vector<std::string> found;                  // folders of the same name here
             std::map<std::string, int> counts;               // save files in each folder offered
+            std::set<std::string> known;                     // the ones the game database says (Carryover's suggestions)
         };
 
         // Where the folder picker opens: the last folder used, else the first place this device keeps programs' own data (a Switch's sdmc:/switch, a handheld's ports folder) if
@@ -113,6 +105,13 @@ namespace gssui
                 bool animated() const override { return (m_state == State::Place && !m_info_done) || (m_state == State::Pick && (m_libLoading || m_titlesLoading)); }
                 void update(Ctx &ctx, float) override
                 {
+                    // The look at Drive and at this device for the game just chosen, as soon as the worker is free.
+                    if (m_state == State::Place && m_pendingStart && !ctx.worker.busy())
+                    {
+                        m_pendingStart = false;
+                        if (const GameEntry *game = ctx.model.find(m_gameId)) { m_gameName = game->recipe.name; }
+                        start_info(ctx);
+                    }
                     poll_titles(ctx);
                     // In Carryover's layout the games to add come first from the shared library: the ones other devices have set up and this one has not.
                     if (m_state != State::Pick || !carryover_enabled(ctx.model)) { return; }
@@ -660,7 +659,6 @@ namespace gssui
                     // place: where are this game's saves on this device?
                     const GameEntry *game = ctx.model.find(m_gameId);
                     if (!game || !game->location) { return; }
-                    if (m_pendingStart) { m_pendingStart = false; m_gameName = game->recipe.name; m_info = std::make_shared<InfoShared>(); start_info(ctx); }
                     const Rect info{pad, content.y + f.m.u(16), content.w - pad * 2, f.m.u(110)};
                     draw_card(f, info, false);
                     draw_icon(f, Icon::Cloud, info.x + f.m.u(48), info.y + info.h / 2, f.m.u(46), m_info_done ? f.theme.accent : f.theme.text_dim);
@@ -700,7 +698,7 @@ namespace gssui
                             draw_badge(f, r.right() - f.m.u(22), r.y + rowH2 / 2, exists ? "Folder exists" : "Not found", exists ? Tone::Good : Tone::Neutral);
                             const std::string same = same_folder_as(m_others, path);
                             std::string below = same.empty() ? options[static_cast<size_t>(i)].label : "Same folder name as on " + same;
-                            if (const auto n = m_counts.find(path); !m_others.empty() && exists && n != m_counts.end()) { below = (n->second == 0 ? std::string("No save files yet") : std::to_string(n->second) + (n->second == 1 ? " save file" : " save files")) + (below.empty() ? "" : "  -  " + below); }
+                            if (const auto n = m_counts.find(path); (!m_others.empty() || m_known_places.count(path)) && exists && n != m_counts.end()) { below = (n->second == 0 ? std::string("No save files yet") : std::to_string(n->second) + (n->second == 1 ? " save file" : " save files")) + (below.empty() ? "" : "  -  " + below); }
                             const bool labelled = !below.empty();
                             const int textTop = r.y + (rowH2 - c.line_height(f.m.body()) - (labelled ? c.line_height(f.m.small()) + f.m.u(2) : 0)) / 2;
                             c.text(r.x + f.m.u(84), textTop, fit_end(c, path, f.m.body(), r.w - f.m.u(250)), f.m.body(), f.theme.text);
@@ -722,7 +720,7 @@ namespace gssui
                 {
                     if (m_state != State::Place || !m_info) { return; }
                     std::lock_guard<std::mutex> lock(m_info->mutex);
-                    if (m_info->finished) { m_info_text = m_info->text; m_others = m_info->others; m_found = m_info->found; m_counts = m_info->counts; m_info_done = true; }
+                    if (m_info->finished) { m_info_text = m_info->text; m_others = m_info->others; m_found = m_info->found; m_counts = m_info->counts; m_known_places = m_info->known; m_info_done = true; }
                 }
 
                 void key(Ctx &ctx, Key k) override
@@ -759,13 +757,15 @@ namespace gssui
                     {
                         for (const std::string &path : m_found)
                         {
-                            if (std::none_of(out.begin(), out.end(), [&](const Choice &c) { return c.path == path; })) { out.push_back({g.location->id, path, "found on this device"}); }
+                            if (std::none_of(out.begin(), out.end(), [&](const Choice &c) { return c.path == path; })) { out.push_back({g.location->id, path, m_known_places.count(path) ? "known save location" : "found on this device"}); }
                         }
                     }
                     // A folder called as on the other devices, with save files in it, is the likeliest; then one of that name; then the rest as they were. Only an order: the
                     // player chooses (as with Carryover's suggestions).
                     auto likely = [&](const Choice &c) { const auto n = m_counts.find(c.path); return same_folder_as(m_others, c.path).empty() ? 0 : n != m_counts.end() && n->second > 0 ? 2 : 1; };
                     if (!m_others.empty()) { std::stable_sort(out.begin(), out.end(), [&](const Choice &a, const Choice &b) { return likely(a) > likely(b); }); }
+                    // Of the known places the one that holds saves comes first.
+                    if (!m_known_places.empty()) { std::stable_partition(out.begin(), out.end(), [&](const Choice &c) { const auto n = m_counts.find(c.path); return n != m_counts.end() && n->second > 0; }); }
                     // Places that exist on this device come first. If any exist, the ones that do not are left out (they are other systems'
                     // paths, such as a Steam Deck's); if none exist, show only the first few so the way to choose a folder stays in reach.
                     std::stable_partition(out.begin(), out.end(), [&](const Choice &c) { return ctx.model.plat.files->exists(c.path); });
@@ -829,8 +829,9 @@ namespace gssui
                         m_others.clear();
                         m_found.clear();
                         m_counts.clear();
+                        m_known_places.clear();
                         m_info = std::make_shared<InfoShared>();
-                        start_info(ctx);
+                        m_pendingStart = true;
                         return;
                     }
                     const GameEntry *g = ctx.model.find(m_gameId);
@@ -854,10 +855,23 @@ namespace gssui
                     Model *model = &ctx.model;
                     auto shared  = m_info;
                     const std::string id = m_gameId;
-                    if (ctx.worker.busy()) { std::lock_guard<std::mutex> lock(shared->mutex); shared->text = "Checking is busy right now; Drive will be checked on the first sync."; shared->finished = true; return; }
                     ctx.worker.start([model, shared, id]()
                     {
                         std::string text, problem;
+                        std::vector<std::string> suggested;
+                        if (const GameEntry *game = model->find(id))
+                        {
+                            const SuggestResult known = suggest_saves(*model, game->recipe.store_app_id, game->recipe.name);
+                            std::lock_guard<std::mutex> lock(shared->mutex);
+                            for (const SaveSuggestion &s : known.suggestions)
+                            {
+                                if (!s.exists) { continue; }
+                                suggested.push_back(s.folder);
+                                shared->known.insert(s.folder);
+                                shared->counts[s.folder] = s.files;
+                            }
+                            shared->found = suggested;
+                        }
                         if (!model->plat.cloud->ready(problem)) { text = problem; }
                         else if (!model->plat.cloud->signed_in()) { text = "Sign in to Drive from the home screen to see whether it already has this game."; }
                         else if (auto cloud = model->plat.cloud->open(problem); cloud && carryover_enabled(*model))
@@ -877,8 +891,9 @@ namespace gssui
                             }
                             std::lock_guard<std::mutex> lock(shared->mutex);
                             shared->others = std::move(others);
+                            for (const std::string &path : suggested) { if (std::find(found.begin(), found.end(), path) == found.end()) { found.push_back(path); } }
                             shared->found  = std::move(found);
-                            shared->counts = std::move(counts);
+                            for (const auto &[path, count] : counts) { shared->counts[path] = count; }
                         }
                         else if (cloud)
                         {
@@ -971,9 +986,12 @@ namespace gssui
                 std::vector<gss::carryover::Elsewhere> m_others;
                 std::vector<std::string> m_found;
                 std::map<std::string, int> m_counts;
+                std::set<std::string> m_known_places;
                 std::shared_ptr<InfoShared> m_info{std::make_shared<InfoShared>()};
         };
     } // namespace
+
+    void open_save_folder_choice(Ctx &ctx, const std::string &gameId, const std::string &locationId, const std::string &folder) { confirm_add(ctx, gameId, locationId, folder); }
 
     void set_up_game(Ctx &ctx, const LibraryChoice &choice)
     {

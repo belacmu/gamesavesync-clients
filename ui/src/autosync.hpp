@@ -28,6 +28,8 @@ namespace gssui
             void set_foreground(bool on) { m_foreground = on; }
             /// The player's "Sync all": sync_now(), counted, so that it can be shown ("Synced 2 of 5") and stopped.
             void sync_all();
+            /// Whether a game's saves are being synced right now, or a "Sync all" is under way (a look at what changed does not count).
+            bool syncing() const { return m_syncing || !m_batch.empty(); }
             void cancel_sync_all();
             /// The player cancelled this game's sync: leave it alone until they ask for it, play it, or its saves change (see SyncHold).
             void hold(const std::string &id);
@@ -110,6 +112,7 @@ namespace gssui
             std::map<std::string, Entry> m_entries;
             std::shared_ptr<Shared> m_shared;
             bool m_foreground{false};
+            bool m_syncing{false};          // the job out on the worker is the sync of a game
             bool m_running{false};          // a job of ours is out on the worker
             bool m_started{false};
             bool m_wasOnBattery{false};

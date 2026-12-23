@@ -144,6 +144,8 @@ namespace gssui
     std::string make_diagnostics(Model &model, const std::string &mode, double lastChecked, bool otherBusy);
 
     /// "just now", "3 min ago", "2 h ago", or the date for older times.
+    /// "812 B", "14 KB", "3.2 MB".
+    std::string size_text(uint64_t bytes);
     std::string ago_text(double now, double then);
     /// "Anbernic RG34XX SP, 22 Nov 20:25 (3 min ago)": which device made the newest save, and when. "" when unknown.
     std::string last_save_text(const GameStatus &status, double now);

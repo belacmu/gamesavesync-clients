@@ -329,5 +329,19 @@ inline void walk_screens(const std::function<void(Rig &, const std::string &)> &
             rig.settle();
             onShot(rig, "shared-game-place");
         }
+        {   // the known save locations of a game, from its Edit page
+            Rig rig(true, true);
+            rig.settle(); rig.settle();
+            rig.presses({Key::Right, Key::Accept});
+            rig.settle();
+            rig.presses({Key::Down, Key::Right, Key::Accept});             // Edit
+            rig.presses({Key::Down, Key::Down, Key::Down});
+            onShot(rig, "edit-suggest");
+            rig.press(Key::Accept);
+            rig.settle();
+            onShot(rig, "suggestions");
+            rig.press(Key::Accept);
+            onShot(rig, "suggestion-use");
+        }
 }
 } // namespace gssui_test

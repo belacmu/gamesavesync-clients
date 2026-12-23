@@ -493,7 +493,7 @@ namespace gssui
                         out.push_back({"Updates", value, true, [](Ctx &c) { open_updates(c); }, nullptr});
                     }
                     out.push_back({"More settings", "", true, [](Ctx &c) { c.nav.push(std::make_unique<Settings>(true)); }, nullptr});
-                    out.push_back({"Quit GameSaveSync", "", true, [](Ctx &c) { c.model.quit = true; }, nullptr});
+                    out.push_back({"Quit GameSaveSync", "", true, [](Ctx &c) { ask_quit(c); }, nullptr});
                     return out;
                 }
 
@@ -849,6 +849,18 @@ namespace gssui
     std::unique_ptr<Screen> make_sign_in() { return std::make_unique<SignIn>(); }
     std::unique_ptr<Screen> make_settings() { return std::make_unique<Settings>(); }
     std::unique_ptr<Screen> make_rows_screen(const std::string &title, std::function<std::vector<RowSpec>(Ctx &)> rows) { return std::make_unique<Settings>(title, std::move(rows)); }
+    void ask_quit(Ctx &ctx)
+    {
+        static const std::string title = "Close GameSaveSync?";
+        if (!ctx.nav.stack.empty() && ctx.nav.stack.back()->title(ctx.model) == title) { return; }   // already asking
+        const bool screenBusy = std::any_of(ctx.nav.stack.begin(), ctx.nav.stack.end(), [](const std::shared_ptr<Screen> &s) { return s->busy_working(); });
+        // With the background sync on, a sync that is not the player's own goes on without this app: nothing to ask about.
+        const bool background = ctx.model.plat.background_enabled && ctx.model.plat.background_enabled();
+        if (!screenBusy && (background || !ctx.auto_sync.syncing())) { ctx.model.quit = true; return; }
+        ctx.nav.push(make_dialog(title, background ? "A game is still running or a sync is in progress. If you close GameSaveSync now, the background sync has to finish it later, and your other devices may keep showing the game as being played until then."
+                                                   : "A game is still running or a sync is in progress. If you close GameSaveSync now, its saves won't be uploaded until the next sync, and your other devices may keep showing the game as being played.",
+            {{"Keep open", Tone::Neutral}, {"Close anyway", Tone::Bad}}, [](Ctx &c, int choice) { if (choice == 1) { c.model.quit = true; } }, Tone::Warn, 0));
+    }
     std::unique_ptr<Screen> make_log() { return std::make_unique<LogScreen>(); }
     std::unique_ptr<Screen> make_activity() { return std::make_unique<ActivityScreen>(); }
     std::unique_ptr<Screen> make_choice_list(const std::string &title, const std::string &intro, std::vector<std::string> items, int current, std::function<void(Ctx &, int)> chosen) { return std::make_unique<ChoiceList>(title, intro, std::move(items), current, std::move(chosen)); }

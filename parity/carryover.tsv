@@ -252,8 +252,8 @@ na	text	{{.Game}} is installed by Lutris — it will be started through Lutris.	
 na	text	{{.Game}} is in Bottles — it will be started through Bottles.	ui/pages/editor/cards.go	Steam artwork and launchers
 done	text	Save locations	ui/pages/editor/cards.go
 later	text	Save locations (without an emulator)	ui/pages/editor/cards.go
-missing	text	Suggest	ui/pages/editor/cards.go	save location suggestions
-missing	text	Looking…	ui/pages/editor/cards.go	save location suggestions
+done	text	Suggest	ui/pages/editor/cards.go
+done	text	Looking…	ui/pages/editor/cards.go
 done	text	Add	ui/pages/editor/cards.go
 done	text	Where the game keeps its saves on this device. Each device sets its own path.	ui/pages/editor/cards.go
 done	text	Each location is synced to its own cloud folder. Every device sets its own path for the same location — e.g. {{.Win}} on Windows and {{.Deck}} on a Steam Deck.	ui/pages/editor/cards.go
@@ -263,20 +263,20 @@ done	text	On {{.Device}}: {{.Path}}	ui/pages/editor/cards.go
 done	text	Filters	ui/pages/editor/cards.go
 done	text	Include only (globs, one per line)	ui/pages/editor/cards.go
 done	text	Exclude (globs)	ui/pages/editor/cards.go
-missing	text	No known save locations for “{{.Game}}”. Try “Find on Steam” first, or set the path yourself.	ui/pages/editor/cards.go	save location suggestions
-missing	text	Known save locations for {{.Game}}	ui/pages/editor/cards.go	save location suggestions
-missing	text	Hide	ui/pages/editor/cards.go	save location suggestions
-missing	text	None that apply to this device.	ui/pages/editor/cards.go	save location suggestions
-missing	text	found · {{.Count}} file · {{.Size}} · {{.Age}}	ui/pages/editor/cards.go	save location suggestions
-missing	text	Folder exists, no saves	ui/pages/editor/cards.go	save location suggestions
-missing	text	Not on this device	ui/pages/editor/cards.go	save location suggestions
+done	text	No known save locations for “{{.Game}}”. Try “Find on Steam” first, or set the path yourself.	ui/pages/editor/cards.go
+done	text	Known save locations for {{.Game}}	ui/pages/editor/cards.go
+na	text	Hide	ui/pages/editor/cards.go	the suggestions are a screen of their own: Back leaves it
+done	text	None that apply to this device.	ui/pages/editor/cards.go
+done	text	found · {{.Count}} file · {{.Size}} · {{.Age}}	ui/pages/editor/cards.go
+done	text	Folder exists, no saves	ui/pages/editor/cards.go
+done	text	Not on this device	ui/pages/editor/cards.go
 na	text	Microsoft Store version	ui/pages/editor/cards.go	Windows and Steam only
 na	text	Steam Cloud already syncs this for the Steam version; useful for non-Steam copies.	ui/pages/editor/cards.go	Windows and Steam only
-missing	text	From the	ui/pages/editor/cards.go	save location suggestions
-missing	text	Ludusavi manifest	ui/pages/editor/cards.go	save location suggestions
-missing	text	(PCGamingWiki).	ui/pages/editor/cards.go	save location suggestions
-missing	text	Save suggestions: {{.Err}}	ui/pages/editor/editor.go	save location suggestions
-missing	text	Found {{.Game}} saves on this device	ui/pages/editor/editor.go	save location suggestions
+done	text	From the	ui/pages/editor/cards.go
+done	text	Ludusavi manifest	ui/pages/editor/cards.go
+done	text	(PCGamingWiki).	ui/pages/editor/cards.go
+na	text	Save suggestions: {{.Err}}	ui/pages/editor/editor.go	the lookup reads a file on this device; no network, so no such error
+na	text	Found {{.Game}} saves on this device	ui/pages/editor/editor.go	the place with saves is the first one offered when a game is added, not filled in
 na	text	Steam search failed: {{.Err}}	ui/pages/editor/editor.go	we search the game database instead
 done	text	Add game	ui/pages/editor/editor.go
 done	text	Edit game	ui/pages/editor/editor.go
@@ -317,7 +317,7 @@ later	text	Device save	ui/pages/editor/kindlabel.go	emulator save suggestions
 later	text	Account save	ui/pages/editor/kindlabel.go	emulator save suggestions
 na	text	Linux/macOS native	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
 na	text	Proton prefix	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
-missing	text	install folder	ui/pages/editor/kindlabel.go	save location suggestions
+missing	text	install folder	ui/pages/editor/kindlabel.go	suggestions inside a game's install folder (<base> in the manifest) are not offered
 na	text	Steam Cloud folder	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
 na	text	Wine prefix	ui/pages/editor/kindlabel.go	Linux, Proton and Wine
 later	text	An emulator is set up once per device. Games you play through it pick it in their editor, and each emulator keeps its own saves in the cloud.	ui/pages/emulators/view.go	emulators: put off by the owner
@@ -569,10 +569,10 @@ na	text	{{.Game}}: saves changed here and on another device. Open Carryover to c
 na	text	{{.Game}}: saves were not uploaded after Steam closed the game: no internet connection. They upload on the next sync.	ui/shell/noticetext.go	Steam
 na	text	{{.Game}}: saves could not be uploaded after Steam closed the game: {{.Err}}	ui/shell/noticetext.go	Steam
 done	text	Offline — library not synced	ui/shell/run.go
-unchecked	text	Close Carryover?	ui/shell/shell.go	quitting while a sync runs
-unchecked	text	A game is still running or a sync is in progress. If you close Carryover now, its saves won't be uploaded until the next sync, and your other devices may keep showing the game as being played.	ui/shell/shell.go	quitting while a sync runs
-unchecked	text	Keep open	ui/shell/shell.go	quitting while a sync runs
-unchecked	text	Close anyway	ui/shell/shell.go	quitting while a sync runs
+done	text	Close Carryover?	ui/shell/shell.go
+done	text	A game is still running or a sync is in progress. If you close Carryover now, its saves won't be uploaded until the next sync, and your other devices may keep showing the game as being played.	ui/shell/shell.go
+done	text	Keep open	ui/shell/shell.go
+done	text	Close anyway	ui/shell/shell.go
 done	text	Exit	ui/shell/shell.go
 done	text	No cloud configured	ui/shell/shell.go
 done	text	Syncing {{.Done}} of {{.Total}}	ui/shell/shell.go

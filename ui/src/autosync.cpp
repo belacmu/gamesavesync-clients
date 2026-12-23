@@ -440,7 +440,7 @@ namespace gssui
         }
         if (finished && !m_worker.busy())
         {
-            m_running = false; m_shared.reset();
+            m_running = m_syncing = false; m_shared.reset();
             if (m_model.plat.role == "job" && m_model.plat.files) { m_model.plat.files->remove(m_model.plat.data_dir, "job-busy.txt"); }
             if (m_model.plat.guard_crashes && m_model.plat.files)
             {
@@ -765,7 +765,7 @@ namespace gssui
         const bool full = e.full;
         e.want = false; e.full = false;
         m_shared  = std::make_shared<Shared>();
-        m_running = true;
+        m_running = m_syncing = true;
         { GameStatus &cur = m_model.status_of(id); if (!cur.stale && cur.kind != StatusKind::Conflict) { cur.kind = StatusKind::Syncing; } }   // a remembered state stays on screen, marked as being checked
         m_model.dirty = true;
         const GameJob job = make_game_job(m_model, *game);

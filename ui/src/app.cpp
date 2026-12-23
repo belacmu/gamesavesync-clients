@@ -418,8 +418,14 @@ namespace gssui
         // + (Start on a handheld) leaves, from any screen, the way homebrew does. The desktop build has a window to close instead.
         if (event.type == Event::Type::Key && event.key == Key::Menu && d.model.plat.controller_style && !top->uses_menu())
         {
+#ifdef GSS_HEADLESS
             d.model.quit = true;
-            d.redraw     = true;
+#else
+            Ctx ctx = d.ctx();
+            ask_quit(ctx);
+            d.nav.apply_pending();
+#endif
+            d.redraw = true;
             return;
         }
         Ctx ctx = d.ctx();
@@ -445,7 +451,7 @@ namespace gssui
     {
         Impl &d = *m_impl;
         d.time += seconds;
-        d.autoSync.set_foreground(!d.nav.stack.empty() && d.nav.stack.back()->acting_on_saves());
+        d.autoSync.set_foreground(std::any_of(d.nav.stack.begin(), d.nav.stack.end(), [](const std::shared_ptr<Screen> &s) { return s->acting_on_saves(); }));   // also under a question
         d.autoSync.update();
         d.updater.tick(d.model.plat.clock ? d.model.plat.clock->now() : 0);
         if (d.model.plat.on_status)

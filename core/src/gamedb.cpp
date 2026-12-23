@@ -3,6 +3,7 @@
 #include "gss/util.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <set>
 
@@ -161,6 +162,13 @@ namespace gss
 
     namespace
     {
+        // A name that ends like a file's (".sav", ".json"), as Carryover tells a file from a folder in the manifest.
+        bool looks_like_file(const std::string &s)
+        {
+            const size_t dot = s.rfind('.');
+            if (dot == std::string::npos || dot == 0 || s.find(' ') != std::string::npos || s.size() - dot - 1 < 1 || s.size() - dot - 1 > 5) { return false; }
+            return std::all_of(s.begin() + static_cast<long>(dot) + 1, s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; });
+        }
         bool has_wildcard(const std::string &s) { return s.find_first_of("*?[") != std::string::npos; }
 
         // Looks for a folder whose last names are `tail`, up to `depth` levels below `dir`, visiting at most `budget` folders.
@@ -202,7 +210,19 @@ namespace gss
         const std::string data   = !env.xdg_data.empty() ? env.xdg_data : (home.empty() ? std::string() : home + "/.local/share");
         auto add = [&](const std::string &folder, const std::vector<std::string> &include, bool exists)
         {
-            if (spots.size() >= 64 || !seen.insert(folder).second) { return; }
+            if (!seen.insert(folder).second)
+            {
+                // Two entries for one folder are one place: the patterns of both, or everything if one of them takes everything.
+                for (SaveSpot &spot : spots)
+                {
+                    if (spot.folder != folder) { continue; }
+                    if (spot.include.empty() || include.empty()) { spot.include.clear(); break; }
+                    for (const std::string &p : include) { if (std::find(spot.include.begin(), spot.include.end(), p) == spot.include.end()) { spot.include.push_back(p); } }
+                    break;
+                }
+                return;
+            }
+            if (spots.size() >= 64) { return; }
             spots.push_back({folder, include, exists});
         };
         int budget = 400;
@@ -220,6 +240,7 @@ namespace gss
             if (parts.empty()) { continue; }
             std::vector<std::string> include;
             if (has_wildcard(parts.back())) { include.push_back(parts.back()); parts.pop_back(); }
+            else if (parts.size() > 1 && looks_like_file(parts.back())) { include.push_back(parts.back()); parts.pop_back(); }   // "Game/save.dat": the folder, and that file in it
             bool wildInside = false;
             for (const std::string &p : parts) { if (has_wildcard(p)) { wildInside = true; } }
             if (wildInside || parts.empty()) { continue; }

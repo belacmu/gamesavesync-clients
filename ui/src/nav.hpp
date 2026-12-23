@@ -41,6 +41,8 @@ namespace gssui
             virtual void update(Ctx &, float) {}
             /// Whether this screen has compared the saves and is still acting on it: the automatic sync waits, or it would change them in between.
             virtual bool acting_on_saves() const { return false; }
+            /// Whether leaving the program now would cut something off: a play session, a sync or a change to the shared library that this screen looks after.
+            virtual bool busy_working() const { return acting_on_saves(); }
             virtual bool animated() const { return false; }
             virtual bool modal() const { return false; }
             virtual bool uses_menu() const { return false; }    // true: this screen handles + / Start itself instead of the app quitting
@@ -75,6 +77,8 @@ namespace gssui
     /// A centred box with a message and one to three buttons. `choose` gets the button index, or -1 for Back. The last button is the one selected to begin with,
     /// unless `focus` names another (a question about deleting starts on "Cancel").
     std::unique_ptr<Screen> make_dialog(const std::string &title, const std::string &body, std::vector<DialogButton> buttons, std::function<void(Ctx &, int)> choose, Tone tone = Tone::Neutral, int focus = -1);
+    /// Leaves the program, after asking when a game is being played or a sync runs (Carryover's "Close Carryover?").
+    void ask_quit(Ctx &ctx);
     std::unique_ptr<Screen> make_message(const std::string &title, const std::string &body, Tone tone = Tone::Neutral);
     /// An on-screen keyboard a controller can drive; a physical keyboard types straight into it.
     std::unique_ptr<Screen> make_text_input(const std::string &title, const std::string &initial, size_t maxLength, std::function<void(Ctx &, const std::string &)> done);
@@ -82,6 +86,8 @@ namespace gssui
     // ---- screens -------------------------------------------------------------------------------------------------
     std::unique_ptr<Screen> make_home();
     std::unique_ptr<Screen> make_game(const std::string &id);
+    /// Asks whether `folder` is where the game's saves are on this device and makes it so. The screen it is called from is closed when a game that was already here changes.
+    void open_save_folder_choice(Ctx &ctx, const std::string &gameId, const std::string &locationId, const std::string &folder);
     /// Carryover's "Delete game" questions. `recipeId` is this device's game, "" for one that is not set up here.
     void open_delete_from_library(Ctx &ctx, const std::string &recipeId, const std::string &name, const std::string &libraryId);
     std::unique_ptr<Screen> make_sync(const std::string &id);

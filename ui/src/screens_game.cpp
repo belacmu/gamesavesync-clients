@@ -4,6 +4,7 @@
 #include "carryover_ui.hpp"
 #include "chrome.hpp"
 #include "covers.hpp"
+#include "gamedb_ui.hpp"
 #include "nav.hpp"
 #include "play.hpp"
 #include "titles_ui.hpp"
@@ -240,6 +241,57 @@ namespace gssui
                 }));
         }
 
+        // Carryover's "Suggest": the save locations the game database knows for the game, looked at on this device, each to use as the game's save folder here or to add as
+        // a location of its own.
+        void open_suggestions(Ctx &ctx, const std::string &id)
+        {
+            const GameEntry *g = ctx.model.find(id);
+            if (!g || !g->location) { return; }
+            const std::string name = g->recipe.name, steam = g->recipe.store_app_id, location = g->location->id;
+            auto result = std::make_shared<SuggestResult>();
+            ctx.nav.push(make_working("Suggest", "Looking...",
+                [result, steam, name](Model &m, std::string &) { *result = suggest_saves(m, steam, name); return true; },
+                [result, id, name, location](Ctx &c, bool, const std::string &)
+                {
+                    if (result->matched.empty()) { c.nav.push(make_message("Suggest", "No known save locations for \"" + name + "\". Choose the folder yourself.", Tone::Neutral)); return; }
+                    if (result->suggestions.empty()) { c.nav.push(make_message("Known save locations for " + result->matched, "None that apply to this device.", Tone::Neutral)); return; }
+                    c.nav.push(make_rows_screen("Known save locations for " + result->matched, [result, id, name, location](Ctx &c1)
+                    {
+                        std::vector<RowSpec> rows;
+                        const double now = c1.model.plat.clock ? c1.model.plat.clock->now() : 0;
+                        const std::string libraryId = carryover_enabled(c1.model) ? carryover_library_id(c1.model, id) : std::string();
+                        for (const SaveSuggestion &s : result->suggestions)
+                        {
+                            rows.push_back({short_path(s.folder, 44) + (s.include.empty() ? std::string() : "  " + join_list(s.include)), suggestion_state(s, now), true, [s, id, name, location, libraryId](Ctx &c2)
+                                {
+                                    std::vector<std::string> items{"Use it as the save folder on this device"};
+                                    if (!libraryId.empty()) { items.push_back("Add it as another save location"); }
+                                    c2.nav.push(make_choice_list(name, s.folder, items, -1, [s, id, location, libraryId](Ctx &c3, int index)
+                                    {
+                                        if (index == 0) { open_save_folder_choice(c3, id, location, s.folder); return; }
+                                        const size_t slash = s.folder.find_last_of('/');
+                                        const std::string label = slash == std::string::npos || slash + 1 == s.folder.size() ? std::string("Saves") : s.folder.substr(slash + 1);
+                                        // As Carryover writes them: a pattern may name files or folders, and its "*" stops at a "/", so what is inside a folder is a second pattern.
+                                        std::vector<std::string> include;
+                                        for (const std::string &p : s.include) { include.push_back(p); if (p.find_first_of("*?[") != std::string::npos) { include.push_back(p + "/**"); } }
+                                        c3.nav.push(make_working("Save location", "Adding...",
+                                            [id, libraryId, label, s, include](Model &m, std::string &e) { return carryover_add_save_location(m, id, libraryId, label, s.folder, e, include); },
+                                            [label](Ctx &c4, bool ok, const std::string &problem)
+                                            {
+                                                if (!ok) { c4.nav.push(make_message("That did not work", problem, Tone::Bad)); return; }
+                                                c4.model.revision++;
+                                                c4.nav.pop();
+                                                c4.nav.push(make_message("Added " + label, "Both save locations are synced from now on.", Tone::Good));
+                                            }));
+                                    }));
+                                }});
+                        }
+                        rows.push_back({"From the Ludusavi manifest (PCGamingWiki).", "", false, nullptr});
+                        return rows;
+                    }));
+                }));
+        }
+
         // A game's Edit page, as Carryover's editor has it: a card for how this device launches the game (executable, arguments, and the advanced working directory and
         // process to wait for, environment variables) and one for where its saves are.
         std::unique_ptr<Screen> make_game_edit(const std::string &name, const std::string &id)
@@ -386,6 +438,7 @@ namespace gssui
                 }
                 rows.push_back({"Saves", "", false, nullptr});
                 rows.push_back({"Where its saves are on this device", g->root.empty() ? std::string("not chosen") : short_path(g->root, 40), true, [id](Ctx &c) { c.nav.push(make_add_game_for(id)); }});
+                if (!ctx.model.gamedb_root().empty()) { rows.push_back({"Suggest", "known save locations of this game", true, [id](Ctx &c) { open_suggestions(c, id); }}); }
                 if (carryover_enabled(ctx.model) && !carryover_library_id(ctx.model, id).empty())
                 {
                     const std::string gameName = g->recipe.name;
