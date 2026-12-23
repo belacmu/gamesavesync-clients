@@ -1,5 +1,4 @@
 #include "carryover_ui.hpp"
-#include "covers.hpp"
 #include "play.hpp"
 
 #include "gss/carryover_library.hpp"
@@ -709,6 +708,20 @@ namespace gssui
     bool carryover_restore_game(Model &model, const std::string &libraryId, std::string &error)
     {
         return edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e) { library.restore_game(libraryId, now, e); return e.empty(); }, error);
+    }
+
+    // Here and not with the other cover code, because the Switch's background program is built without that.
+    void drop_images(Model &model, const std::vector<std::string> &names)
+    {
+        if (names.empty()) { return; }
+        for (const std::string &n : names) { model.plat.files->remove(model.plat.data_dir, "covers/" + n); }
+        if (!model.share_covers()) { return; }
+        std::string problem;
+        auto cloud = model.open_cloud(problem);
+        for (const std::string &n : names)
+        {
+            if (!cloud || !cloud->remove(std::string(gss::carryover::COVERS_DIR) + "/" + n)) { model.add_log("delete cloud images: " + (cloud ? cloud->last_error() : problem)); return; }
+        }
     }
 
     bool carryover_delete_game_forever(Model &model, const std::string &libraryId, bool withSaves, std::string &error)

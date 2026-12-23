@@ -52,7 +52,7 @@ int main(int argc, char **argv)
         gss::carryover::Library library;
         std::string error;
         if (!gss::carryover::Library::parse(text.str(), library, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
-        PosixFiles files;
+        gssdesktop::PosixFiles files;
         std::vector<FileEntry> entries;
         std::map<std::string, gss::carryover::ImageStat> local, there;
         files.list(argv[3], entries);

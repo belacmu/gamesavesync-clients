@@ -37,8 +37,6 @@ namespace gssui
     /// `name` is the file it got; tell cover_was_chosen afterwards. Refuses what this program cannot show.
     bool choose_cover(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &bytes, std::string &name, std::string &error);
     void cover_was_chosen(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &name);
-    /// Deletes pictures no game uses any more, here and, when covers are shared, in the cloud. A stray picture costs nothing, so failing is no error. For a worker.
-    void drop_images(Model &model, const std::vector<std::string> &names);
     /// The screens to choose one: from a file on this device, or from SteamGridDB with the player's key (screens_cover.cpp).
     void open_cover_choice(Ctx &ctx, const std::string &gameId);
     /// Asks for the SteamGridDB key, tests it and keeps it.

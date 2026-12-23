@@ -46,6 +46,9 @@ namespace gssui
     /// Names the file in the cloud's covers/ folder that is the game's picture, for every device (see covers.hpp).
     bool carryover_set_cover(Model &model, const std::string &libraryId, const std::string &file, std::string &error);
 
+    /// Deletes pictures no game uses any more, here and, when covers are shared, in the cloud. A stray picture costs nothing, so failing is no error. For a worker.
+    void drop_images(Model &model, const std::vector<std::string> &names);
+
     /// A game from the shared library that this device has not set up yet: the same list Carryover shows other devices as "needs setup". One row per way the game is kept
     /// (the game itself, shared with the PC; and one per emulator it has a profile for).
     struct LibraryChoice

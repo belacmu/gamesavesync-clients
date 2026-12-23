@@ -258,19 +258,6 @@ namespace gssui
         show_again(model);
     }
 
-    void drop_images(Model &model, const std::vector<std::string> &names)
-    {
-        if (names.empty()) { return; }
-        for (const std::string &n : names) { model.plat.files->remove(model.plat.data_dir, "covers/" + n); }
-        if (!model.share_covers()) { return; }
-        std::string problem;
-        auto cloud = model.open_cloud(problem);
-        for (const std::string &n : names)
-        {
-            if (!cloud || !cloud->remove(std::string(gss::carryover::COVERS_DIR) + "/" + n)) { model.add_log("delete cloud images: " + (cloud ? cloud->last_error() : problem)); return; }
-        }
-    }
-
     const Image *cover_of(const Model &model, const std::string &gameId)
     {
         const auto it = model.covers.find(gameId);
