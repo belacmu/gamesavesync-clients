@@ -99,9 +99,21 @@ namespace gssui
         return {};
     }
 
-    namespace { const char *OWN_LIBRARY = "library.json"; }   // in the data folder, while this device does not share its library
+    namespace
+    {
+        const char *const OWN_LIBRARY = "library.json";                    // in the data folder, while this device does not share its library
+        const char *const OWN_LIBRARY_DAMAGED = "library-damaged.json";    // one that could not be understood when sharing was turned on again
 
-    bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error, gss::carryover::Library *read)
+        // The recipe is another library game's from now on: what was stored for the one before (its cloud folder, save slot and other folders) must not be used for it.
+        void forget_other_binding(gss::Json &entry, const std::string &libraryId)
+        {
+            const std::string before = entry.get("game_id").str();
+            if (before.empty() || before == libraryId) { return; }
+            for (const char *field : {"key", "slot", "group", "game_id", "bound_at", "include", "exclude", "more", "name", "steam", "link_emulator_name"}) { entry.remove(field); }
+        }
+    } // namespace
+
+    bool carryover_library_choices(Model &model, gss::Cloud &cloud, const std::set<std::string> &added, std::vector<LibraryChoice> &out, std::string &error, gss::carryover::Library *read)
     {
         out.clear();
         gss::carryover::Library library;
@@ -113,8 +125,7 @@ namespace gssui
             const gss::Json file = load_file(model);
             for (const auto &[id, entry] : file.get("games").members())
             {
-                const GameEntry *here = model.find(id);
-                if (!here || !here->added) { continue; }   // picked once and left, or no longer synced here
+                if (!added.count(id)) { continue; }   // picked once and left, or no longer synced here
                 mine.insert(entry.get("game_id").str()); mine.insert(entry.get("link_game_id").str());
             }
         }
@@ -216,6 +227,7 @@ namespace gssui
             gss::Json file = load_file(model);
             gss::Json games = file.get("games").is_object() ? file.get("games") : gss::Json::object();
             gss::Json entry = games.get(id).is_object() ? games.get(id) : gss::Json::object();
+            forget_other_binding(entry, choice.game_id);
             entry.set("link_game_id", choice.game_id).set("choice", choice.emulator_id.empty() ? "pc" : "emulation");
             if (choice.emulator_name.empty()) { entry.remove("link_emulator_name"); } else { entry.set("link_emulator_name", choice.emulator_name); }
             games.set(id, entry);
@@ -232,6 +244,7 @@ namespace gssui
         gss::Json file = load_file(model);
         gss::Json games = file.get("games").is_object() ? file.get("games") : gss::Json::object();
         gss::Json entry = games.get(recipeId).is_object() ? games.get(recipeId) : gss::Json::object();
+        forget_other_binding(entry, libraryId);
         entry.set("link_game_id", libraryId);
         games.set(recipeId, entry);
         file.set("games", games);
@@ -367,7 +380,14 @@ namespace gssui
         return count;
     }
 
-    std::string carryover_cloud_note(Model &model, gss::Cloud &cloud, const std::string &recipeId, std::vector<gss::carryover::Elsewhere> *others)
+    std::set<std::string> added_games(const Model &model)
+    {
+        std::set<std::string> out;
+        for (const GameEntry &g : model.games) { if (g.added) { out.insert(g.recipe.id); } }
+        return out;
+    }
+
+    std::string carryover_cloud_note(Model &model, gss::Cloud &cloud, const gss::Recipe &recipe, std::vector<gss::carryover::Elsewhere> *others)
     {
         gss::carryover::Library library;
         std::string error;
@@ -375,13 +395,12 @@ namespace gssui
         std::string linked, emulator;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            const gss::Json entry = load_file(model).get("games").get(recipeId);
+            const gss::Json entry = load_file(model).get("games").get(recipe.id);
             linked   = entry.get("link_game_id").str();
             emulator = entry.get("link_emulator_name").str();
         }
         gss::carryover::GameInfo game;
-        const GameEntry *entry = model.find(recipeId);
-        const bool found = !linked.empty() ? (library.game(linked, game) && !game.deleted) : (entry && library.find_game(entry->recipe.store_app_id, entry->recipe.name, game));
+        const bool found = !linked.empty() ? (library.game(linked, game) && !game.deleted) : library.find_game(recipe.store_app_id, recipe.name, game);
         if (!found) { return "This game is not in your shared library yet. Adding it here puts it there and starts its saves on Drive."; }
         gss::carryover::EmulatorInfo known;
         const std::string emulatorId = !emulator.empty() && library.find_emulator("", emulator, known) ? known.id : std::string();
@@ -588,6 +607,23 @@ namespace gssui
         return entry.get("game_id").str().empty() ? entry.get("link_game_id").str() : entry.get("game_id").str();
     }
 
+    namespace
+    {
+        // The device's own library. NotFound only if there is none: a file that cannot be read now must not be taken for a missing one, or the list would start over from the
+        // shared one and lose what was changed here.
+        gss::Result read_own_library(gss::FileAccess &files, const std::string &dir, std::string &out)
+        {
+            if (files.read(dir, OWN_LIBRARY, out)) { return gss::Result::Ok; }
+            if (files.exists(dir + "/" + OWN_LIBRARY)) { return gss::Result::Error; }
+            // On an SD card a file is replaced by removing it and renaming the new one: in between, or if the power went then, the new one is there under this name. One that is
+            // not complete does not parse.
+            gss::carryover::Library whole;
+            std::string error;
+            if (files.read(dir, std::string(OWN_LIBRARY) + ".gss-tmp", out) && !out.empty() && gss::carryover::Library::parse(out, whole, error)) { return gss::Result::Ok; }
+            return files.read(dir, OWN_LIBRARY, out) ? gss::Result::Ok : gss::Result::NotFound;   // the other program may just have finished writing it
+        }
+    } // namespace
+
     void carryover_attach_library(Model &model, gss::Cloud &cloud)
     {
         if (!carryover_enabled(model)) { return; }
@@ -596,14 +632,16 @@ namespace gssui
         if (!model.share_library())
         {
             cloud.own_library = std::make_shared<gss::Cloud::OwnLibrary>();
-            cloud.own_library->read  = [files, dir](std::string &out) { return files->read(dir, OWN_LIBRARY, out) ? gss::Result::Ok : gss::Result::NotFound; };
+            cloud.own_library->read  = [files, dir](std::string &out) { return read_own_library(*files, dir, out); };
             cloud.own_library->write = [files, dir](const std::string &text) { return files->write(dir, OWN_LIBRARY, text); };
             return;
         }
         static std::mutex merging;
         std::lock_guard<std::mutex> lock(merging);
         std::string text, error;
-        if (!files->read(dir, OWN_LIBRARY, text)) { return; }
+        const gss::Result there = read_own_library(*files, dir, text);
+        if (there == gss::Result::Error) { model.add_log("this device's library could not be read; it is merged into the shared one later"); }
+        if (there != gss::Result::Ok) { return; }
         gss::carryover::Library own;
         const bool good = gss::carryover::Library::parse(text, own, error);
         if (good && !gss::carryover::update_library(cloud, [&](gss::carryover::Library &library, std::string &e) { return library.merge(own, e); }, error))
@@ -611,8 +649,14 @@ namespace gssui
             model.add_log("this device's library could not be shared yet: " + error);   // tried again the next time the cloud is opened
             return;
         }
+        if (!good)
+        {
+            // Never thrown away: it holds what was changed here while the library was not shared.
+            if (!files->write(dir, OWN_LIBRARY_DAMAGED, text)) { model.add_log("this device's own library is damaged and could not be set aside: " + error); return; }
+        }
         files->remove(dir, OWN_LIBRARY);
-        model.add_log(good ? "this device's library was merged into the shared one" : "this device's own library was unreadable: " + error);
+        files->remove(dir, std::string(OWN_LIBRARY) + ".gss-tmp");
+        model.add_log(good ? "this device's library was merged into the shared one" : "this device's own library is damaged (" + error + "); it is kept as " + OWN_LIBRARY_DAMAGED);
     }
 
     std::map<std::string, std::string> carryover_steam_ids(Model &model)

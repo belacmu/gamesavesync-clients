@@ -8,7 +8,7 @@ namespace gss
     bool MemoryFiles::exists(const std::string &root)
     {
         std::lock_guard<std::recursive_mutex> guard(lock);
-        if (roots.count(root)) { return true; }
+        if (roots.count(root) || data.count(root)) { return true; }   // a folder or, as on a real disk, a file
         const std::string prefix = root + "/";
         for (const auto &[key, value] : data)
         {
@@ -35,7 +35,7 @@ namespace gss
     {
         std::lock_guard<std::recursive_mutex> guard(lock);
         auto found = data.find(root + "/" + path);
-        if (found == data.end()) { return false; }
+        if (found == data.end() || unreadable.count(found->first)) { return false; }
         ++reads;
         ++reads_by_root[root];
         out = found->second;

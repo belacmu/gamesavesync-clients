@@ -25,6 +25,7 @@ namespace gss
             int reads{0};                            // how many file reads happened
             std::map<std::string, int> reads_by_root;
             bool fail_writes{false};
+            std::set<std::string> unreadable;   // files (root + "/" + path) that are there but cannot be read
             int writes_until_failure{-1};   // -1 = never; N = the (N+1)th write fails
 
             bool exists(const std::string &root) override;

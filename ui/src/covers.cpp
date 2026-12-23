@@ -205,13 +205,14 @@ namespace gssui
         std::vector<gss::CloudEntry> listed;
         if (cloud.list(gss::carryover::COVERS_DIR, listed) == gss::Result::Error) { model.add_log("couldn't list cloud images: " + cloud.last_error()); return; }
         std::map<std::string, gss::carryover::ImageStat> here, there;
-        for (const gss::CloudEntry &e : listed) { if (!e.is_dir && e.size <= MAX_CHOSEN_BYTES) { there.emplace(e.name, gss::carryover::ImageStat{e.size, e.mtime}); } }
+        for (const gss::CloudEntry &e : listed) { if (!e.is_dir) { there.emplace(e.name, gss::carryover::ImageStat{e.size, e.mtime}); } }
         std::vector<gss::FileEntry> files;
         model.plat.files->list(model.plat.data_dir + "/covers", files);
         for (const gss::FileEntry &e : files) { here[e.path] = {e.size, static_cast<double>(e.mtime)}; }
         std::vector<std::string> up, down;
         gss::carryover::cover_delta(wanted, here, there, up, down);
-        for (const std::string &n : down) { transfers.push_back({n, false}); }
+        // One that is too big for this device is not fetched. It is there all the same: left out of the listing, an older picture here would be uploaded over it.
+        for (const std::string &n : down) { if (there.at(n).size <= MAX_CHOSEN_BYTES) { transfers.push_back({n, false}); } }
         for (const std::string &n : up) { transfers.push_back({n, true}); }
     }
 
@@ -273,7 +274,7 @@ namespace gssui
             if (!g_job->finished) { return; }
             Model::Cover &cover = model.covers[g_job->game_id];
             cover.loading = false;
-            cover.tried   = true;
+            cover.tried   = !cover.again;   // another cover was chosen while this one was looked for: look again
             if (g_job->ok) { cover.image = std::make_shared<Image>(std::move(g_job->image)); cover.chosen = g_job->chosen; }
             else { cover.retry_at = (model.plat.clock ? model.plat.clock->now() : 0) + RETRY_SECONDS; }
             model.dirty = true;

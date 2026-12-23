@@ -868,7 +868,7 @@ int main()
         gss::FolderCloud fc(cloud, "/cloud");
         std::vector<LibraryChoice> rows;
         std::string error;
-        check(carryover_library_choices(model, fc, rows, error), "the library can be read");
+        check(carryover_library_choices(model, fc, added_games(model), rows, error), "the library can be read");
         std::string names;
         for (const LibraryChoice &r : rows) { names += r.name + (r.emulator_name.empty() ? "" : " [" + r.emulator_name + "]") + "; "; }
         auto has = [&](const std::string &needle) { return names.find(needle) != std::string::npos; };
@@ -2220,6 +2220,136 @@ int main()
         a.press(Key::Alt2);
         a.pump([&]() { return shared().find("Only here") != std::string::npos && !a.disk.read("/data", "library.json", own); }, 10000);
         check(shared().find("Only here") != std::string::npos && !a.disk.read("/data", "library.json", own), "on again, what changed here is in the shared library and the copy is gone");
+    }
+
+    // ---- the device's own library is never taken for missing, and never thrown away ----
+    if (part())
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; }); a.running = false; a.pump([&]() { return !a.marker(); }, 10000); a.wait(500);
+        Model &m = a.app->model();
+        const std::string libraryId = carryover_library_id(m, "insaniquarium");
+        std::string error, own, text;
+        m.config.set("share_library", false); m.save_config();
+        clock.time += 60;
+        check(carryover_rename_game(m, "insaniquarium", libraryId, "Only here", error) && a.disk.read("/data", "library.json", own), "(setup) the device has its own library: " + error);
+        auto name_here = [&]() { std::string problem; gss::carryover::Library l; gss::carryover::GameInfo g; auto c = m.open_cloud(problem); return c && gss::carryover::read_library(*c, l, problem) && l.game(libraryId, g) ? g.name : "(" + problem + ")"; };
+        a.disk.unreadable.insert("/data/library.json");
+        check(name_here().compare(0, 1, "(") == 0, "a library that cannot be read now is an error, not a missing one: " + name_here());
+        a.disk.unreadable.clear();
+        check(a.disk.read("/data", "library.json", text) && text == own && name_here() == "Only here", "and it is still as it was");
+        // the power went between removing the old file and renaming the new one
+        a.disk.put("/data", "library.json.gss-tmp", own); a.disk.remove("/data", "library.json");
+        check(name_here() == "Only here", "the new file of a write that was cut off is used: " + name_here());
+        clock.time += 60;
+        check(carryover_rename_game(m, "insaniquarium", libraryId, "Still here", error) && name_here() == "Still here", "and can be changed again: " + error);
+        a.disk.put("/data", "library.json.gss-tmp", own.substr(0, own.size() / 2)); a.disk.remove("/data", "library.json");
+        check(name_here() != "Still here" && name_here().compare(0, 1, "(") != 0, "half a file is no library: it starts from the shared one, as the first time");
+        // shared again
+        a.disk.put("/data", "library.json", own.substr(0, own.size() / 2));
+        m.config.set("share_library", true); m.save_config();
+        a.disk.unreadable.insert("/data/library.json");
+        name_here();
+        a.disk.unreadable.clear();
+        check(a.disk.read("/data", "library.json", text), "one that cannot be read now waits for the next time");
+        name_here();
+        check(!a.disk.read("/data", "library.json", text) && a.disk.read("/data", "library-damaged.json", text) && text == own.substr(0, own.size() / 2), "a damaged one is set aside, not deleted");
+    }
+
+    // ---- a recipe that belonged to one library game is set up as another: nothing of the first one's binding is used ----
+    if (part())
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; }); a.running = false; a.pump([&]() { return !a.marker(); }, 10000); a.wait(500);
+        Model &m = a.app->model();
+        const std::string first = carryover_library_id(m, "insaniquarium");
+        std::string error, second, before, out;
+        { std::string problem; auto c = m.open_cloud(problem); check(gss::carryover::update_library(*c, [&](gss::carryover::Library &l, std::string &e) { second = l.add_game("The Other One", "", "x", gss::carryover::format_time(clock.time), e); return e.empty(); }, error), "(setup) another library game: " + error); }
+        a.settle();
+        auto saved = [&](const std::string &id) { std::string t; saved_in_cloud(cloud, "games/" + id + "/current/saves/user1.dat", t); return t; };
+        before = saved(first);
+        check(!first.empty() && !before.empty(), "(setup) the first one has saves in the cloud");
+        m.remove_game("insaniquarium"); a.wait(300);
+        carryover_link_game(m, "insaniquarium", first);
+        check(carryover_library_id(m, "insaniquarium") == first && a.disk.read("/data", "carryover.json", out) && out.find("\"key\"") != std::string::npos, "the same game again keeps what is known of it");
+        carryover_link_game(m, "insaniquarium", second);
+        check(carryover_library_id(m, "insaniquarium") == second, "it is the other game from now on: " + carryover_library_id(m, "insaniquarium"));
+        a.set_save("for the other game"); clock.time += 60;                      // well within the time a binding is trusted
+        m.set_root("insaniquarium", "mac-portable", "/saves"); m.revision++;
+        a.pump([&]() { return saved(second) == "for the other game"; }, 10000);
+        check(saved(second) == "for the other game" && saved(first) == before, "its saves go to the other game's folder and the first one's stay: " + saved(second) + " / " + saved(first));
+    }
+
+    // ---- a game from the database: one file's pattern does not count for a place that is a whole folder ----
+    if (part())
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device d(cloud, clock, "Handheld", "dev-h", false);
+        std::string error;
+        auto include = [&](const char *name, std::vector<std::string> paths)
+        {
+            gss::DbGame g; g.name = name; g.paths = std::move(paths);
+            const std::string id = recipe_from_db(d.app->model(), g, error);
+            const GameEntry *e = d.app->model().find(id);
+            return e && e->location ? e->location->include : std::vector<std::string>{"? " + error};
+        };
+        check(include("Mixed Places", {"<home>/mixed/prefs.dat", "<home>/mixed/saves"}) == std::vector<std::string>{"*"}, "a file and a whole folder: everything in the one that is chosen");
+        check(include("One File", {"<home>/onefile/prefs.dat"}) == std::vector<std::string>{"prefs.dat"}, "one file: only that");
+    }
+
+    // ---- covers: one too big for this device is left alone, and one chosen while the search for another was under way is shown ----
+    if (part())
+    {
+        struct HeldHttp : gss::Http
+        {
+            std::atomic<bool> held{true};
+            std::atomic<int> asked{0};
+            gss::HttpResponse perform(const gss::HttpRequest &) override { ++asked; while (held) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); } gss::HttpResponse out; out.status = 404; return out; }
+        } http;
+        const std::string png(reinterpret_cast<const char *>(kPng60x90), kPng60x90_len);
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        std::string error, name, text;
+        {
+            Model &m = a.app->model();
+            std::string id;
+            auto c = m.open_cloud(error);
+            check(gss::carryover::update_library(*c, [&](gss::carryover::Library &l, std::string &e) { id = l.add_game("Big Cover", "", "x", gss::carryover::format_time(clock.time), e); l.set_cover(id, "big.png", gss::carryover::format_time(clock.time), e); return e.empty(); }, error), "(setup) a game with a cover: " + error);
+            gss::carryover::Library library;
+            std::map<std::string, std::string> names; std::vector<CoverTransfer> transfers;
+            a.disk.put("/data", "covers/big.png", png);
+            cloud.put("/cloud", "covers/big.png", std::string((16u << 20) + 1, 'x'));
+            a.disk.mtimes["/data/covers/big.png"] = 1; 
+            check(gss::carryover::read_library(*c, library, error), "(setup) read: " + error);
+            read_chosen_covers(m, *c, library, names, transfers);
+            check(names[id] == "big.png" && transfers.empty(), "a newer cover too big for this device is neither fetched nor replaced by the older one here");
+            cloud.put("/cloud", "covers/big.png", "smaller");
+            c = m.open_cloud(error);
+            read_chosen_covers(m, *c, library, names, transfers);
+            check(transfers.size() == 1 && !transfers[0].up, "one that is not too big is fetched");
+        }
+        a.kill(); a.plat.http = &http; a.start();
+        a.app->model().find("insaniquarium")->recipe.store_app_id = "777";
+        a.pump([&]() { return http.asked > 0; }, 8000);
+        check(http.asked > 0, "(setup) a picture is being looked for");
+        while (a.app->model().covers["insaniquarium"].loading == false && http.asked < 50) { http.held = false; a.wait(50); http.held = true; a.wait(50); if (a.app->model().covers["insaniquarium"].tried) { break; } }
+        check(a.app->model().covers["insaniquarium"].loading, "(setup) it is this game's");
+        a.app->handle(Event::press(Key::Accept)); a.app->update(0.016f);            // the game's page: the library does not look any more
+        check(a.app->screen_depth() == 2, "(setup) the game's page is open");
+        http.held = false;
+        a.wait(500);
+        Model &m = a.app->model();
+        check(choose_cover(m, "insaniquarium", "", png, name, error), "a cover is chosen: " + error);
+        cover_was_chosen(m, "insaniquarium", "", name);
+        a.press(Key::Back);
+        a.pump([&]() { return m.covers["insaniquarium"].chosen; }, 4000);
+        check(m.covers["insaniquarium"].chosen, "and shown at once, although the search before it found nothing");
+        a.kill();
     }
 
     // ---- "Find on Steam" on the Edit page: the game takes the store's name and id, here and in the shared library; "Unlink" takes the id away ----

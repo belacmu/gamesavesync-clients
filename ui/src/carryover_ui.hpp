@@ -8,6 +8,7 @@
 #include <map>
 #include <vector>
 
+#include <set>
 #include <string>
 
 namespace gssui
@@ -58,8 +59,11 @@ namespace gssui
         std::string where;                          // "Set up on Desktop, Steam Deck"
         std::vector<std::string> include, exclude;  // the slot's filters, as whoever set the game up chose them
     };
+    /// The recipe ids of the games set up on this device. For the screen thread.
+    std::set<std::string> added_games(const Model &model);
     /// The games in the shared library this device has not set up (and has not just picked), by name. False, with the reason, if the library cannot be read. Safe on a worker.
-    bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error, gss::carryover::Library *read = nullptr);
+    /// `added` are the recipe ids of the games set up here (added_games), taken on the screen thread: the list of games is that thread's.
+    bool carryover_library_choices(Model &model, gss::Cloud &cloud, const std::set<std::string> &added, std::vector<LibraryChoice> &out, std::string &error, gss::carryover::Library *read = nullptr);
     /// The recipe to add for a library game: a recipe already here that covers the game (found by store id or name) is used, so its conversions and launch settings come
     /// along; else one is made on the spot (suggested save folders from the game database, the filters the library has). Remembers the link, so the first sync joins exactly
     /// this game: no matching by store id or name. Returns the recipe id, or "" with the reason.
@@ -68,7 +72,7 @@ namespace gssui
     void carryover_link_game(Model &model, const std::string &recipeId, const std::string &libraryId);
     /// One sentence for the add-a-game screen: what the shared library and Drive hold for this game, so the person knows what adding it here will do.
     /// With `others`, also where the other devices keep this game's saves (for "it is probably a folder of the same name here").
-    std::string carryover_cloud_note(Model &model, gss::Cloud &cloud, const std::string &recipeId, std::vector<gss::carryover::Elsewhere> *others = nullptr);
+    std::string carryover_cloud_note(Model &model, gss::Cloud &cloud, const gss::Recipe &recipe, std::vector<gss::carryover::Elsewhere> *others = nullptr);
     /// The last part of a folder path ("userdata"), for either kind of slash; "" for a console's save data.
     std::string folder_name(const std::string &path);
     /// The end of a folder path, the part that tends to be the same on every device: ".../insaniquarium/userdata". A console's save data says so.

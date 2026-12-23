@@ -88,13 +88,15 @@ namespace gssui
 
         gss::Json paths = gss::Json::array(), include = gss::Json::array();
         std::vector<std::string> patterns;
+        bool whole = false;   // one of the places is a folder of which everything counts
         for (const gss::SaveSpot &spot : spots)
         {
             paths.push(spot.folder);
+            whole = whole || spot.include.empty();
             for (const std::string &p : spot.include) { if (std::find(patterns.begin(), patterns.end(), p) == patterns.end()) { patterns.push_back(p); } }
         }
         // One list of patterns for the whole location: the ones the templates end in, or everything.
-        if (patterns.size() == 1) { include.push(patterns[0]); } else { include.push("*"); }
+        if (!whole && patterns.size() == 1) { include.push(patterns[0]); } else { include.push("*"); }
 
         gss::Json loc = gss::Json::object(), locations = gss::Json::array(), recipe = gss::Json::object();
         loc.set("id", "db-" + model.plat.id).set("platform", model.plat.id).set("group", "pc").set("app", "From the game database")

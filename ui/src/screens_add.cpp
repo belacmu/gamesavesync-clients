@@ -121,14 +121,14 @@ namespace gssui
                         m_lib = std::make_shared<LibShared>();
                         Model *model = &ctx.model;
                         auto shared  = m_lib;
-                        ctx.worker.start([model, shared]()
+                        ctx.worker.start([model, shared, added = added_games(ctx.model)]()
                         {
                             std::vector<LibraryChoice> rows;
                             std::string problem, error;
                             bool ok = false;
                             if (!model->plat.cloud->ready(problem)) { error = problem; }
                             else if (!model->plat.cloud->signed_in()) { error = "Sign in to Drive from the home screen to see your shared library."; }
-                            else if (auto cloud = model->open_cloud(problem)) { ok = carryover_library_choices(*model, *cloud, rows, error); }
+                            else if (auto cloud = model->open_cloud(problem)) { ok = carryover_library_choices(*model, *cloud, added, rows, error); }
                             else { error = problem; }
                             std::lock_guard<std::mutex> lock(shared->mutex);
                             shared->ok = ok; shared->error = error; shared->rows = std::move(rows); shared->finished = true;
@@ -855,11 +855,18 @@ namespace gssui
                     Model *model = &ctx.model;
                     auto shared  = m_info;
                     const std::string id = m_gameId;
-                    ctx.worker.start([model, shared, id]()
+                    // A copy: the list of games is the screen's, and is made anew when another game is set up while this is still looking.
+                    std::shared_ptr<GameEntry> copy;
+                    if (const GameEntry *game = ctx.model.find(id))
+                    {
+                        copy = std::make_shared<GameEntry>(*game);
+                        copy->location = game->location ? copy->recipe.find_location(game->location->id) : nullptr;
+                    }
+                    ctx.worker.start([model, shared, id, copy]()
                     {
                         std::string text, problem;
                         std::vector<std::string> suggested;
-                        if (const GameEntry *game = model->find(id))
+                        if (const GameEntry *game = copy.get())
                         {
                             const SuggestResult known = suggest_saves(*model, game->recipe.store_app_id, game->recipe.name);
                             std::lock_guard<std::mutex> lock(shared->mutex);
@@ -877,10 +884,10 @@ namespace gssui
                         else if (auto cloud = model->open_cloud(problem); cloud && carryover_enabled(*model))
                         {
                             std::vector<gss::carryover::Elsewhere> others;
-                            text = carryover_cloud_note(*model, *cloud, id, &others);
+                            text = copy ? carryover_cloud_note(*model, *cloud, copy->recipe, &others) : std::string();
                             std::vector<std::string> found;
                             std::map<std::string, int> counts;
-                            if (const GameEntry *game = model->find(id); game && !others.empty())
+                            if (const GameEntry *game = copy.get(); game && !others.empty())
                             {
                                 found = find_same_folders(*model, *game, others);
                                 for (const gss::Location *location : game->recipe.for_platform(model->plat.id))

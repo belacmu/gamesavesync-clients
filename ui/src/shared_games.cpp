@@ -122,7 +122,7 @@ namespace gssui
         if (!model.plat.cloud || !model.plat.cloud->ready(problem) || !model.plat.cloud->signed_in()) { return; }
         auto job = std::make_shared<SharedJob>();
         Model *m = &model;
-        if (!ctx.worker.start([m, job]()
+        if (!ctx.worker.start([m, job, added = added_games(model)]()
         {
             std::vector<LibraryChoice> rows;
             std::string error;
@@ -132,7 +132,7 @@ namespace gssui
             if (auto cloud = m->open_cloud(error))
             {
                 gss::carryover::Library library;
-                ok = carryover_library_choices(*m, *cloud, rows, error, &library);
+                ok = carryover_library_choices(*m, *cloud, added, rows, error, &library);
                 if (ok) { read_chosen_covers(*m, *cloud, library, covers, transfers); }
             }
             std::lock_guard<std::mutex> lock(job->mutex);
