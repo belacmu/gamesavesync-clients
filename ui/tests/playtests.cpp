@@ -7,6 +7,7 @@
 #include "gssui/app.hpp"
 #include "../src/carryover_ui.hpp"
 #include "../src/shared_games.hpp"
+#include "../src/steam_search.hpp"
 #include "../src/chrome.hpp"
 #include "../src/gamedb_ui.hpp"
 #include "../src/covers.hpp"
@@ -2188,6 +2189,91 @@ int main()
         check(library().get("games").items()[0].get("devices").get("dev-a").get("paths").has("saves"), "and this device keeps its folder for the main one");
         d.pump([&]() { return false; }, 1500);
         while (d.app->screen_depth() > 1) { d.press(Key::Back); }
+    }
+
+    // ---- "Library sharing" off: this device keeps the list for itself, its saves still sync, and on again the two lists become one ----
+    if (part())
+    {
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; }); a.running = false; a.pump([&]() { return !a.marker(); }, 10000); a.wait(500);
+        auto shared = [&]() { std::string t; cloud.read("/cloud", "library.json", t); return t; };
+        const std::string before = shared(), libraryId = carryover_library_id(a.app->model(), "insaniquarium");
+        check(!before.empty() && !libraryId.empty(), "(setup) the game is in the shared library");
+        a.app->model().config.set("share_library", false); a.app->model().save_config();
+        std::string error, own;
+        clock.time += 60;                            // the newer change counts
+        check(carryover_rename_game(a.app->model(), "insaniquarium", libraryId, "Only here", error), "renamed: " + error);
+        check(shared() == before && a.disk.read("/data", "library.json", own) && own.find("Only here") != std::string::npos, "with sharing off the change stays on this device");
+        clock.time += 600;
+        a.set_save("played while not sharing");
+        a.press(Key::Alt2);
+        a.pump([&]() { return cloud_save(cloud) == "played while not sharing"; }, 10000);
+        check(cloud_save(cloud) == "played while not sharing" && shared() == before, "its saves are synced all the same");
+        a.settle();
+        a.app->model().config.set("share_library", true); a.app->model().save_config();
+        a.set_save("shared again");
+        clock.time += 600;
+        a.press(Key::Alt2);
+        a.pump([&]() { return shared().find("Only here") != std::string::npos && !a.disk.read("/data", "library.json", own); }, 10000);
+        check(shared().find("Only here") != std::string::npos && !a.disk.read("/data", "library.json", own), "on again, what changed here is in the shared library and the copy is gone");
+    }
+
+    // ---- "Find on Steam" on the Edit page: the game takes the store's name and id, here and in the shared library; "Unlink" takes the id away ----
+    if (part())
+    {
+        struct Store : gss::Http
+        {
+            std::string last;
+            int status{200};
+            gss::HttpResponse perform(const gss::HttpRequest &request) override
+            {
+                gss::HttpResponse out;
+                out.status = 404;
+                if (request.url.find("store.steampowered.com/api/storesearch") == std::string::npos) { return out; }
+                last = request.url;
+                out.status = status;
+                out.body = R"({"total":2,"items":[{"type":"app","name":"Insaniquarium Deluxe","id":3320},{"type":"bundle","name":"A bundle","id":7},{"type":"app","name":"Insaniquarium Soundtrack","id":3321}]})";
+                return out;
+            }
+        } store;
+        std::vector<SteamMatch> found; std::string error;
+        check(steam_search(store, "Zoo & Co", found, error) && found.size() == 2 && found[0].app_id == "3320" && found[1].name == "Insaniquarium Soundtrack", "the store's games, not its bundles");
+        check(store.last.find("term=Zoo%20%26%20Co") != std::string::npos, "the name is written safely into the address: " + store.last);
+        store.status = 500;
+        check(!steam_search(store, "x y", found, error) && error.find("500") != std::string::npos, "a store that is down says so: " + error);
+        store.status = 200;
+
+        MemoryFiles cloud; gss::FakeClock clock;
+        Device a(cloud, clock, "Handheld", "dev-a");
+        a.settle();
+        a.play_from_home(); a.pump([&]() { return a.starts > 0; }); a.running = false; a.pump([&]() { return !a.marker(); }, 10000); a.wait(500);
+        a.kill(); a.plat.http = &store; a.start(); a.settle();
+        auto in_library = [&](const char *field) { std::string t; cloud.read("/cloud", "library.json", t); gss::Json j; gss::Json::parse(t, j); return j.get("games").items().empty() ? std::string("?") : j.get("games").items()[0].get(field).str(); };
+        auto steam_here = [&]() { const GameEntry *g = a.app->model().find("insaniquarium"); return g ? g->recipe.store_app_id : std::string("?"); };
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.press(Key::Accept); a.wait(400);                         // its page
+        a.press(Key::Down); a.press(Key::Right); a.press(Key::Right); a.press(Key::Accept); a.wait(300);   // Play, Sync now, Edit
+        check(a.app->screen_title().compare(0, 5, "Edit ") == 0, "(setup) the Edit page: " + a.app->screen_title());
+        const bool wasLinked = !steam_here().empty();
+        a.press(Key::Down); a.press(Key::Accept);                  // "Find on Steam"
+        if (wasLinked) { a.wait(200); a.press(Key::Accept); }      // a linked game asks: find another, or unlink
+        a.pump([&]() { return a.app->screen_title() == "Find on Steam" && !a.app->busy(); }, 3000); a.wait(300);
+        a.press(Key::Down); a.press(Key::Accept);                  // the second one
+        a.pump([&]() { return a.app->screen_title() == "Edit Insaniquarium Soundtrack"; }, 4000);
+        check(a.app->screen_title() == "Edit Insaniquarium Soundtrack" && steam_here() == "3321", "the game takes the store's name and id: " + a.app->screen_title() + " " + steam_here());
+        check(in_library("storeAppId") == "3321" && in_library("name") == "Insaniquarium Soundtrack", "and so does the shared library: " + in_library("storeAppId"));
+        a.wait(300);
+        a.press(Key::Down); a.press(Key::Accept); a.wait(300);
+        a.press(Key::Down); a.press(Key::Accept);                  // "Unlink"
+        a.pump([&]() { return steam_here().empty(); }, 4000); a.wait(300);
+        check(steam_here().empty() && in_library("storeAppId").empty() && in_library("name") == "Insaniquarium Soundtrack", "unlinked: the id is gone in both, the name stays");
+        a.set_save("after the unlink"); clock.time += 8 * 24 * 3600;
+        while (a.app->screen_depth() > 1) { a.press(Key::Back); }
+        a.press(Key::Alt2); a.pump([&]() { return cloud_save(cloud) == "after the unlink"; }, 10000); a.wait(300);
+        check(cloud_save(cloud) == "after the unlink" && in_library("storeAppId").empty() && steam_here().empty(), "and it stays unlinked with the next sync");
+        a.kill();                                                  // before the store it asks goes
     }
 
     // ---- which layout a device uses is decided once: new installs use Carryover's, installs with games keep theirs, a choice is never changed ----

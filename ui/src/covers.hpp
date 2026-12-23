@@ -22,6 +22,9 @@ namespace gssui
     /// The picture of a game, or null (draw its generated poster).
     const Image *cover_of(const Model &model, const std::string &gameId);
 
+    /// Drops the picture kept for a game, so it is looked for again.
+    void forget_cover(Model &model, const std::string &gameId);
+
     /// The picture's maximum size when decoded: enough for a poster on the largest screen.
     constexpr int COVER_MAX_W = 300, COVER_MAX_H = 450;
 } // namespace gssui

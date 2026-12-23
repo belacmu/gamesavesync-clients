@@ -197,7 +197,7 @@ namespace gssui
         std::string problem;
         const auto t0 = std::chrono::steady_clock::now();
         auto since = [](std::chrono::steady_clock::time_point from) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count(); };
-        auto cloud = model.plat.cloud ? model.plat.cloud->open(problem) : nullptr;
+        auto cloud = model.plat.cloud ? model.open_cloud(problem) : nullptr;
         const double tOpen = since(t0);
         if (!cloud) { model.add_log("play " + job.recipe.id + ": no cloud lock (" + problem + ")"); return true; }
         GameJob prepared = job;
@@ -237,7 +237,7 @@ namespace gssui
     {
         WatchLock out;
         std::string problem;
-        auto cloud = model.plat.cloud ? model.plat.cloud->open(problem) : nullptr;
+        auto cloud = model.plat.cloud ? model.open_cloud(problem) : nullptr;
         if (!cloud) { out.offline = true; model.add_log("watch " + job.recipe.id + ": no cloud lock (" + problem + ")"); return out; }
         GameJob prepared = job;
         std::string prepareError;
@@ -266,7 +266,7 @@ namespace gssui
             return end;
         };
         std::string problem;
-        auto cloud = model.plat.cloud ? model.plat.cloud->open(problem) : nullptr;
+        auto cloud = model.plat.cloud ? model.open_cloud(problem) : nullptr;
         if (!cloud) { return offline(problem); }
         GameJob prepared = job;
         std::string prepareError;

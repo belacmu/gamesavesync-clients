@@ -151,7 +151,7 @@ func switchFormatWithPC(t *testing.T, format int) {
 	action, ok, _ = ours("sync")
 	require.Equal(t, "push", action)
 	require.Equal(t, "1", ok)
-	require.Equal(t, day8, cloudFile(t, filepath.Join(cloudDir, "games", gameID, "current", "saves", "Farm_1", "Farm_1"), format))
+	require.Equal(t, day8, cloudFile(t, filepath.Join(cloudDir, "games", gameID, "current", "saves", "Farm_1", "Farm_1"), FormatZstd)) // our upload changes a plain folder to the compressed form, as theirs does
 	mustSync(t, pc, pcJob, ResolveAuto, ActionPull)
 	require.Equal(t, day8, read(t, pcSaves, "Farm_1/Farm_1"))
 	require.Equal(t, "<Farmer>day 8</Farmer>", read(t, pcSaves, "Farm_1/SaveGameInfo"))

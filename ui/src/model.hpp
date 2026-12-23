@@ -113,6 +113,10 @@ namespace gssui
         int keep() const;
         /// Copies of this device's saves kept on it before a download replaces them (Carryover's layout; 1 to 100, 5 unless the player chose).
         int safety_copies() const;
+        /// Opens the cloud the way this device uses it: with a library of its own when the player does not share it (see carryover_attach_library).
+        std::unique_ptr<gss::Cloud> open_cloud(std::string &problem);
+        /// Carryover's "Library sharing": the list of games is shared between the devices through the cloud (on unless the player turned it off).
+        bool share_library() const { return config.get("share_library").boolean(true); }
         std::string last_folder() const { return config.get("last_folder").str(); }
 
         void load();

@@ -13,12 +13,14 @@ package syncer
 // Uses the helpers of engine_test.go. It does not run without GSS_INTEROP_BIN.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -54,6 +56,7 @@ func newDiffUniverse(t *testing.T, bin string, oursY bool) *diffUniverse {
 	cloudDir := setupCloud(t)
 	u := &diffUniverse{t: t, oursY: oursY, cloudDir: cloudDir, bin: bin}
 	u.x, u.xJob = newDevice(t, cloudDir, "x")
+	u.x.WriteFormat = FormatZstd // what every Carryover writes since 0.8
 	u.xSaves = u.xJob.Slots[0].LocalPath
 	if oursY {
 		root := t.TempDir()
@@ -61,6 +64,7 @@ func newDiffUniverse(t *testing.T, bin string, oursY bool) *diffUniverse {
 		require.NoError(t, os.MkdirAll(u.ySaves, 0o755))
 	} else {
 		u.y, u.yJob = newDevice(t, cloudDir, "y")
+		u.y.WriteFormat = FormatZstd
 		u.ySaves = u.yJob.Slots[0].LocalPath
 	}
 	return u
@@ -126,6 +130,13 @@ func filesOf(t *testing.T, dir string) map[string]string {
 			return nil
 		}
 		b, _ := os.ReadFile(p)
+		if strings.HasSuffix(p, zstdExt) { // a compressed object: what it holds counts, two compressors never write the same bytes
+			dec, derr := newDecoder(bytes.NewReader(b))
+			require.NoError(t, derr)
+			b, derr = io.ReadAll(dec)
+			dec.Close()
+			require.NoError(t, derr, p)
+		}
 		sum := sha256.Sum256(b)
 		rel, _ := filepath.Rel(dir, p)
 		out[filepath.ToSlash(rel)] = hex.EncodeToString(sum[:])[:12]

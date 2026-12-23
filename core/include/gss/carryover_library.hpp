@@ -214,6 +214,11 @@ namespace gss::carryover
             bool rename_game(const std::string &gameId, const std::string &name, const std::string &now, std::string &error);
             /// Takes a game out of the trash with its settings as they were. False, with `error`, for one whose settings are gone.
             bool restore_game(const std::string &gameId, const std::string &now, std::string &error);
+            /// Links the game to a Steam app ("" unlinks it). False without an error if it is linked that way already.
+            bool link_store(const std::string &gameId, const std::string &storeAppId, const std::string &now, std::string &error);
+            /// Takes in another copy of the library, as Carryover's MergeCatalog does: of each game, emulator and device record the newer one counts, and of a game's
+            /// settings per device the newer of each. False if the other one is from a newer Carryover.
+            bool merge(const Library &other, std::string &error);
             /// Deletes a game for good, live or in the trash: only what identifies it stays. Its cloud saves are not touched.
             bool delete_game_forever(const std::string &gameId, const std::string &now, std::string &error);
             /// Removes the settings of the games that have been in the trash longer than TRASH_SECONDS. True if there was any.
@@ -266,6 +271,7 @@ namespace gss::carryover
         std::vector<SlotInfo> others;
         std::map<std::string, std::string> other_paths;
         std::string name;        // what the library calls the game (it may have been renamed on another device)
+        std::string store_app_id;   // the Steam app the library links it to ("" if none)
     };
 
     struct GameSpec

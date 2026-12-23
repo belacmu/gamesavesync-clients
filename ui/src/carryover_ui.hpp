@@ -35,6 +35,14 @@ namespace gssui
     /// The game (recipe id) whose saves live in the cloud folder `key`, "" if none: what the cloud's change feed names for a game kept in Carryover's layout.
     std::string carryover_game_for_key(const Model &model, const std::string &key);
 
+    /// Library sharing off: the games' list is read from and written to a copy on this device (made from the shared one the first time). On again: what the copy has is merged
+    /// into the shared library, and the copy goes.
+    void carryover_attach_library(Model &model, gss::Cloud &cloud);
+    /// The Steam apps the games are linked to, by game id ("" for one that was unlinked). Games not listed keep what their recipe says.
+    std::map<std::string, std::string> carryover_steam_ids(Model &model);
+    /// Links a game to a Steam app here and in the shared library, and gives it the store's name ("" for either: unlink, keep the name).
+    bool carryover_link_steam(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &appId, const std::string &name, std::string &error);
+
     /// A game from the shared library that this device has not set up yet: the same list Carryover shows other devices as "needs setup". One row per way the game is kept
     /// (the game itself, shared with the PC; and one per emulator it has a profile for).
     struct LibraryChoice

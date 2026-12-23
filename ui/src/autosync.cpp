@@ -855,7 +855,7 @@ namespace gssui
             std::string problem;
             if (!model->plat.cloud->ready(problem)) { item.kind = StatusKind::Error; item.detail = problem; item.error = true; item.log = name + ": " + problem; finish(); return; }
             if (!model->plat.cloud->signed_in()) { item.kind = StatusKind::NeedsSignIn; item.detail = "Sign in to " + model->plat.cloud->name() + " to sync this game."; item.needs_sign_in = true; finish(); return; }
-            auto cloud = model->plat.cloud->open(problem);
+            auto cloud = model->open_cloud(problem);
             lap("connect");
             if (!cloud)
             {

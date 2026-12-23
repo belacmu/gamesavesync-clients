@@ -54,11 +54,23 @@ cp core/tools/carryover/rclone_interop_test.go "$WORK/src/internal/cloudsync/clo
 cp core/tools/carryover/cli_interop_test.go "$WORK/src/"   # Carryover's command line is in the main package
 export GSS_INTEROP_BIN="$ROOT/core/build/interop_driver" GSS_RECIPE="$ROOT/recipes/draft/stardew-valley.v1.json" GSS_DIFF_SEEDS="${DIFF_SEEDS:-200}" GSS_CLI_SEEDS="${CLI_SEEDS:-60}"
 status=0
-( cd "$WORK/src" && go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestDifferentialDeleteCloudWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS|TestMultiSlotInteropWithGSS' && go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' && go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS && go test -count=1 . -run TestCLIInteropWithGSS ) || status=1
+# Four packages, at the same time; each one's output is printed whole, in order.
+( cd "$WORK/src" || exit 1
+  go test -count=1 ./internal/cloudsync/syncer -run 'TestInteropWithGSS|TestSwitchFormatWithPC|TestDifferentialWithGSS|TestDifferentialDeleteCloudWithGSS|TestRestoreInteropWithGSS|TestZstdInteropWithGSS|TestMultiSlotInteropWithGSS' > "$WORK/go0.log" 2>&1 & p0=$!
+  go test -count=1 ./internal/core -run 'TestLibraryInteropWithGSS|TestLibraryMergeInteropWithGSS|TestLaunchInteropWithGSS|TestLeftoverInteropWithGSS|TestDevicesInteropWithGSS|TestSlotsInteropWithGSS' > "$WORK/go1.log" 2>&1 & p1=$!
+  go test -count=1 ./internal/cloudsync/cloud -run TestRcloneConfInteropWithGSS > "$WORK/go2.log" 2>&1 & p2=$!
+  go test -count=1 . -run TestCLIInteropWithGSS > "$WORK/go3.log" 2>&1 & p3=$!
+  bad=0
+  wait $p0 || bad=1
+  wait $p1 || bad=1
+  wait $p2 || bad=1
+  wait $p3 || bad=1
+  cat "$WORK/go0.log" "$WORK/go1.log" "$WORK/go2.log" "$WORK/go3.log"
+  exit $bad ) || status=1
 # Fresh fixture cases from that version's engine, read by our core (fixtures/README.md)
 if [ $status = 0 ]; then
   cp fixtures/generate_fixtures_test.go "$WORK/src/internal/cloudsync/syncer/"
-  ( cd "$WORK/src" && GSS_FIXTURE_OUT="$WORK/fixtures" go test -count=1 ./internal/cloudsync/syncer -run TestGenerateFixtures ) && ( cd core && GSS_FIXTURE_DIR="$WORK/fixtures" make test > "$WORK/fixtures-run.txt" 2>&1; grep -E "FAIL|shared fixtures|checks," "$WORK/fixtures-run.txt"; grep -q " 0 failed" "$WORK/fixtures-run.txt" || { echo "the core tests against those fixtures did not finish cleanly; the end of their output:"; tail -30 "$WORK/fixtures-run.txt"; false; } ) || status=1
+  ( cd "$WORK/src" && GSS_FIXTURE_OUT="$WORK/fixtures" go test -count=1 ./internal/cloudsync/syncer -run TestGenerateFixtures ) && ( cd core && GSS_FIXTURE_DIR="$WORK/fixtures" make -j8 test > "$WORK/fixtures-run.txt" 2>&1; grep -E "FAIL|shared fixtures|checks," "$WORK/fixtures-run.txt"; grep -q " 0 failed" "$WORK/fixtures-run.txt" || { echo "the core tests against those fixtures did not finish cleanly; the end of their output:"; tail -30 "$WORK/fixtures-run.txt"; false; } ) || status=1
 fi
 git -C "$DIR" worktree remove --force "$WORK/src" 2>/dev/null || true
 if [ $status = 0 ]; then echo "== PASS: our port agrees with $REF. Update PIN in this script and the pin in UPSTREAM.md."; else echo "== FAIL: read the first disagreement above: it says what Carryover now does differently (or what we got wrong)."; fi

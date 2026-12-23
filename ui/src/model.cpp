@@ -127,6 +127,12 @@ namespace gssui
         return "..." + tail;
     }
 
+    std::unique_ptr<gss::Cloud> Model::open_cloud(std::string &problem)
+    {
+        auto cloud = plat.cloud->open(problem);
+        if (cloud) { carryover_attach_library(*this, *cloud); }
+        return cloud;
+    }
     std::string Model::device() const { return !config.get("device").str().empty() ? config.get("device").str() : (!plat.default_device.empty() ? plat.default_device : std::string("This device")); }
     int Model::keep() const
     {
@@ -410,6 +416,7 @@ namespace gssui
         }
         // A renamed game is shown (and registered) under its new name, not the recipe's.
         for (const auto &[id, name] : carryover_names(*this)) { if (GameEntry *game = find(id)) { game->recipe.name = name; } }
+        for (const auto &[id, steam] : carryover_steam_ids(*this)) { if (GameEntry *game = find(id)) { game->recipe.store_app_id = steam; } }
         std::sort(games.begin(), games.end(), [](const GameEntry &a, const GameEntry &b) { return gss::name_less(a.recipe.name, b.recipe.name); });
     }
 
@@ -691,7 +698,7 @@ namespace gssui
             if (in)
             {
                 std::string openProblem;
-                auto cloud = model.plat.cloud->open(openProblem);
+                auto cloud = model.open_cloud(openProblem);
                 if (!cloud) { add("Drive answers", false, openProblem); }
                 else
                 {

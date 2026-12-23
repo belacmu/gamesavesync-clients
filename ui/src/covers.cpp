@@ -74,6 +74,12 @@ namespace gssui
         std::shared_ptr<CoverJob> g_job;   // the one cover being looked for (screen thread owns the pointer; the worker fills the job under its mutex)
     } // namespace
 
+    void forget_cover(Model &model, const std::string &gameId)
+    {
+        model.plat.files->remove(model.plat.data_dir, cache_name(gameId));
+        model.covers.erase(gameId);
+    }
+
     const Image *cover_of(const Model &model, const std::string &gameId)
     {
         const auto it = model.covers.find(gameId);

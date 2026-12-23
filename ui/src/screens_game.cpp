@@ -2,6 +2,8 @@
 // card. It opens with the cursor on Back, so the A that opened it can never start the game by accident: Play is one press down.
 #include "art.hpp"
 #include "carryover_ui.hpp"
+#include "covers.hpp"
+#include "steam_search.hpp"
 #include "chrome.hpp"
 #include "covers.hpp"
 #include "gamedb_ui.hpp"
@@ -294,6 +296,42 @@ namespace gssui
 
         // A game's Edit page, as Carryover's editor has it: a card for how this device launches the game (executable, arguments, and the advanced working directory and
         // process to wait for, environment variables) and one for where its saves are.
+        std::unique_ptr<Screen> make_game_edit(const std::string &name, const std::string &id);
+
+        // Carryover's link to the Steam store: what it is for is the cover, and finding the same game on another device whatever it is called there.
+        void link_steam(Ctx &ctx, const std::string &id, const std::string &appId, const std::string &name)
+        {
+            const std::string libraryId = carryover_enabled(ctx.model) ? carryover_library_id(ctx.model, id) : std::string();
+            ctx.nav.push(make_working("Steam", "Saving...",
+                [id, libraryId, appId, name](Model &m, std::string &e) { return carryover_link_steam(m, id, libraryId, appId, name, e); },
+                [id, appId](Ctx &c, bool ok, const std::string &problem)
+                {
+                    if (!ok) { c.nav.push(make_message("That did not work", problem, Tone::Warn)); return; }
+                    c.model.reload_recipes();
+                    c.model.revision++;
+                    if (!appId.empty()) { forget_cover(c.model, id); }   // another game's art, maybe
+                    const GameEntry *g = c.model.find(id);
+                    c.nav.pop();   // the page's title may carry the old name
+                    c.nav.push(make_game_edit(g ? g->recipe.name : id, id));
+                }));
+        }
+
+        void find_on_steam(Ctx &ctx, const std::string &id, const std::string &name)
+        {
+            auto found = std::make_shared<std::vector<SteamMatch>>();
+            ctx.nav.push(make_working("Find on Steam", "Searching...",
+                [found, name](Model &m, std::string &e) { return steam_search(*m.plat.http, name, *found, e); },
+                [found, id](Ctx &c, bool ok, const std::string &problem)
+                {
+                    if (!ok) { c.nav.push(make_message("Steam search failed", problem, Tone::Warn)); return; }
+                    if (found->empty()) { c.nav.push(make_message("Find on Steam", "No match on Steam.", Tone::Neutral)); return; }
+                    std::vector<std::string> items;
+                    for (const SteamMatch &m : *found) { items.push_back(m.name + "  (" + m.app_id + ")"); }
+                    c.nav.push(make_choice_list("Find on Steam", "The game is linked to the one you choose and takes its name.", items, -1,
+                        [found, id](Ctx &c2, int index) { const SteamMatch &m = (*found)[static_cast<size_t>(index)]; link_steam(c2, id, m.app_id, m.name); }));
+                }));
+        }
+
         std::unique_ptr<Screen> make_game_edit(const std::string &name, const std::string &id)
         {
             return make_rows_screen("Edit " + name, [id](Ctx &ctx)
@@ -327,6 +365,18 @@ namespace gssui
                                 }));
                         }));
                     }});
+                if (ctx.model.plat.http)
+                {
+                    const std::string steam = g->recipe.store_app_id;
+                    rows.push_back({"Find on Steam", steam.empty() ? std::string("not linked") : "Steam app " + steam, true, [id, current, steam](Ctx &c)
+                        {
+                            if (steam.empty()) { find_on_steam(c, id, current); return; }
+                            c.nav.push(make_choice_list(current, "Steam app " + steam, {"Find on Steam", "Unlink"}, -1, [id, current](Ctx &c1, int index)
+                                {
+                                    if (index == 0) { find_on_steam(c1, id, current); } else { link_steam(c1, id, "", ""); }
+                                }));
+                        }});
+                }
                 // Asks for a line of text and stores it in the field `field` of the launch.
                 auto ask = [id, now, processes](const std::string &title, std::string gss::carryover::LaunchConfig::*field)
                 {

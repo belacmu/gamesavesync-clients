@@ -122,7 +122,7 @@ namespace gssui
             std::vector<LibraryChoice> rows;
             std::string error;
             bool ok = false;
-            if (auto cloud = m->plat.cloud->open(error)) { ok = carryover_library_choices(*m, *cloud, rows, error); }
+            if (auto cloud = m->open_cloud(error)) { ok = carryover_library_choices(*m, *cloud, rows, error); }
             std::lock_guard<std::mutex> lock(job->mutex);
             job->ok = ok; job->error = error; job->rows = std::move(rows); job->finished = true;
         })) { return; }

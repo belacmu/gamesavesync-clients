@@ -10,6 +10,7 @@ package core
 
 import (
 	"encoding/json"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -292,4 +293,89 @@ func TestLibraryInteropWithGSS(t *testing.T) {
 	require.True(t, stripped.Deleted)
 	require.False(t, stripped.Restorable(), "an expired game can still be restored")
 	require.Equal(t, "0", trash("expire", "-")["CHANGED"], "nothing more to expire")
+}
+
+// Library sharing turned on again after a while without: our merge of two copies of the library is Carryover's own (MergeCatalog), over many made-up pairs.
+func TestLibraryMergeInteropWithGSS(t *testing.T) {
+	bin := os.Getenv("GSS_INTEROP_BIN")
+	if bin == "" {
+		t.Skip("set GSS_INTEROP_BIN to the interop_driver binary")
+	}
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for seed := int64(0); seed < 150; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		at := func() time.Time { return base.Add(time.Duration(r.Intn(12)) * time.Hour) }
+		ids := []string{"a", "b", "c", "d"}
+		// Created and shared settings belong to a game, so the two copies only differ where someone changed something at another time.
+		catalog := func(side string) library.Catalog {
+			c := library.Catalog{Version: 2, Devices: map[string]library.Device{}}
+			for _, id := range []string{"pc", "deck", "sw"} {
+				if r.Intn(4) == 0 {
+					continue
+				}
+				d := library.Device{Name: side + "-" + id, Platform: "linux", UpdatedAt: at()}
+				if r.Intn(4) == 0 {
+					d.ForgottenAt = at()
+					c.Version = library.CatalogVersion
+				}
+				c.Devices[id] = d
+			}
+			for _, id := range ids {
+				if r.Intn(4) == 0 {
+					continue
+				}
+				g := library.Game{ID: id, Name: side + " " + id, CreatedAt: at(), UpdatedAt: at(), Devices: map[string]library.DeviceConfig{}, Slots: []library.SaveSlot{{Key: "saves", Label: side}}}
+				e := library.Emulator{ID: "e" + id, Name: side + " " + id, CreatedAt: at(), UpdatedAt: at(), Devices: map[string]library.EmulatorDevice{}}
+				if r.Intn(4) == 0 {
+					g.Deleted, g.DeletedAt = true, g.UpdatedAt
+					if r.Intn(2) == 0 { // for good
+						g.Slots = nil
+						e.Deleted = true
+					}
+				}
+				for _, dev := range []string{"pc", "deck", "sw"} {
+					if r.Intn(2) == 0 && len(g.Slots) > 0 {
+						g.Devices[dev] = library.DeviceConfig{DeviceName: side, UpdatedAt: at()}
+					}
+					if r.Intn(2) == 0 && !e.Deleted {
+						e.Devices[dev] = library.EmulatorDevice{UpdatedAt: at()}
+					}
+				}
+				c.Games = append(c.Games, g)
+				c.Emulators = append(c.Emulators, e)
+			}
+			return c
+		}
+		dir := t.TempDir()
+		save := func(name string, c library.Catalog) string {
+			b, err := json.Marshal(c)
+			require.NoError(t, err)
+			p := filepath.Join(dir, name)
+			require.NoError(t, os.WriteFile(p, b, 0o644))
+			return p
+		}
+		mine, theirs := catalog("mine"), catalog("theirs")
+		store, err := library.Open(filepath.Join(dir, "store.json"))
+		require.NoError(t, err)
+		_, err = store.MergeCatalog(mine)
+		require.NoError(t, err)
+		_, err = store.MergeCatalog(theirs)
+		require.NoError(t, err)
+		cmd := exec.Command(bin, "merge-library", save("mine.json", mine), save("theirs.json", theirs))
+		cmd.Stderr = os.Stderr
+		out, err := cmd.Output()
+		require.NoError(t, err)
+		// Read back by Carryover's own store, so both are in its words.
+		var merged library.Catalog
+		require.NoError(t, json.Unmarshal(out, &merged))
+		ours, err := library.Open(filepath.Join(dir, "ours.json"))
+		require.NoError(t, err)
+		_, err = ours.MergeCatalog(merged)
+		require.NoError(t, err)
+		want, err := json.MarshalIndent(store.Catalog(), "", " ")
+		require.NoError(t, err)
+		got, err := json.MarshalIndent(ours.Catalog(), "", " ")
+		require.NoError(t, err)
+		require.Equal(t, string(want), string(got), "seed %d", seed)
+	}
 }

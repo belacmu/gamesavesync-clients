@@ -424,6 +424,7 @@ namespace gssui
                         // backups are off (on, those backups go to the cloud and there are no copies here).
                         if (carryover_enabled(ctx.model) && ctx.model.keep() <= 0) { out.push_back({"Copies of saves kept on this device", std::to_string(ctx.model.safety_copies()), true, [](Ctx &c) { step_safety(c, 1); }, [](Ctx &c, int d) { step_safety(c, d); }}); }
                         out.push_back({"Share saves with Carryover", carryover_enabled(ctx.model) ? "on" : "off", true, [](Ctx &c) { open_carryover(c); }, nullptr});
+                        if (carryover_enabled(ctx.model)) { out.push_back({"Library sharing", ctx.model.share_library() ? "on" : "off", true, [](Ctx &c) { open_library_sharing(c); }, nullptr}); }
                         out.push_back({"Files are kept in", short_path(ctx.model.plat.data_dir, 44), false, nullptr, nullptr});
                         out.push_back({"View the log", "", true, [](Ctx &c) { c.nav.push(make_log()); }, nullptr});
                         out.push_back({"Run a self-check", "", true, [](Ctx &c)
@@ -556,6 +557,21 @@ namespace gssui
                 }
 
                 // Keep saves in the layout Carryover (a save sync program for PCs, the Steam Deck and Android) uses, so one game is one game on every device.
+                // Carryover's card "Library sharing", in its words.
+                static void open_library_sharing(Ctx &c)
+                {
+                    c.nav.push(make_choice_list("Library sharing",
+                        "Share the game library between devices through the cloud. When enabled, games added on one device appear on the others; each device only needs to set its own paths. Off, this device keeps the list it has now for itself; its games' saves are still synced.",
+                        {"On", "Off"}, c.model.share_library() ? 0 : 1, [](Ctx &c1, int index)
+                        {
+                            c1.model.config.set("share_library", index == 0);
+                            c1.model.save_config();
+                            c1.model.shared_wanted = true;
+                            c1.model.revision++;
+                            c1.model.dirty = true;
+                        }));
+                }
+
                 static void open_carryover(Ctx &ctx)
                 {
                     const bool on = carryover_enabled(ctx.model);

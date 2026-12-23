@@ -37,6 +37,15 @@ int main(int argc, char **argv)
         return 0;
     }
     // interop_driver split-args <text>: Carryover's launcher.SplitArgs, ours: "OK=1 ARGS=<hex> <hex> ..." (each word "_" and its bytes in hex, so any byte survives), or "OK=0".
+    if (argc == 4 && std::strcmp(argv[1], "merge-library") == 0)   // <mine> <theirs>: mine with theirs merged in, on stdout
+    {
+        auto slurp = [](const char *path) { std::ifstream in(path, std::ios::binary); std::stringstream s; s << in.rdbuf(); return s.str(); };
+        gss::carryover::Library mine, theirs;
+        std::string error;
+        if (!gss::carryover::Library::parse(slurp(argv[2]), mine, error) || !gss::carryover::Library::parse(slurp(argv[3]), theirs, error) || !mine.merge(theirs, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
+        std::fputs(mine.dump().c_str(), stdout);
+        return 0;
+    }
     if (argc == 3 && std::strcmp(argv[1], "split-args") == 0)
     {
         std::vector<std::string> out;

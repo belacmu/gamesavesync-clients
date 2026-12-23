@@ -548,6 +548,37 @@ void test_carryover_library()
         CHECK(base.read("library.json", text) == Result::Ok && text == R"({"version":9,"games":[]})");
     }
 
+    // ---- a device that does not share its library: the list is its own, and comes back in one piece --------------------------
+    {
+        MemoryFiles disk; std::string error, own;
+        FolderCloud cloud(disk, "/cloud");
+        const std::string T1 = "2026-01-01T00:00:00Z", T2 = "2026-01-02T00:00:00Z", T3 = "2026-01-03T00:00:00Z";
+        const DeviceRef me{"me", "Me", "linux"}, pc{"pc", "PC", "windows"};
+        std::string shared1, shared2, mine;
+        CHECK(update_library(cloud, [&](Library &l, std::string &e)
+            { shared1 = l.add_game("One", "", "a", T1, e); shared2 = l.add_game("Two", "", "b", T1, e); return l.set_device_paths(shared1, me, "", {{"saves", "/one"}}, T1, e); }, error));
+        std::string before; disk.read("/cloud", "library.json", before);
+        cloud.own_library = std::make_shared<Cloud::OwnLibrary>();
+        cloud.own_library->read  = [&](std::string &out) { if (own.empty()) { return Result::NotFound; } out = own; return Result::Ok; };
+        cloud.own_library->write = [&](const std::string &text) { own = text; return true; };
+        CHECK(update_library(cloud, [&](Library &l, std::string &e) { mine = l.add_game("Mine", "", "c", T2, e); return l.rename_game(shared1, "One, renamed here", T2, e) && l.link_store(shared1, "413150", T2, e); }, error));
+        std::string after; disk.read("/cloud", "library.json", after);
+        CHECK(after == before && own.find("One, renamed here") != std::string::npos);                    // the shared one is not touched
+        Library list; GameInfo game;
+        CHECK(read_library(cloud, list, error) && list.game(mine, game) && list.game(shared2, game));      // it started as the shared one was
+        cloud.own_library.reset();
+        // meanwhile the PC changed its own things
+        CHECK(update_library(cloud, [&](Library &l, std::string &e) { return l.rename_game(shared2, "Two, renamed there", T3, e) && l.set_device_paths(shared1, pc, "", {{"saves", "C:/one"}}, T3, e); }, error));
+        Library mineNow; CHECK(Library::parse(own, mineNow, error));
+        CHECK(update_library(cloud, [&](Library &l, std::string &e) { return l.merge(mineNow, e); }, error));
+        CHECK(read_library(cloud, list, error));
+        CHECK(list.game(shared2, game) && game.name == "Two, renamed there");
+        CHECK(list.game(mine, game) && game.name == "Mine");
+        CHECK(list.device_paths(shared1, "pc", "").count("saves") == 1 && list.device_paths(shared1, "me", "").count("saves") == 1);
+        const std::string once = list.dump();
+        CHECK(list.merge(mineNow, error) && list.dump() == once);                                        // a second time changes nothing
+    }
+
     // ---- joining a game the player picked from the library: by its id, not by store id or name ---------------------------------------
     {
         Library library;

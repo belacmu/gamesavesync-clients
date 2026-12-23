@@ -136,7 +136,7 @@ namespace gssui
         double tOpen = 0, tPrepare = 0;
         if (!p.cloud->ready(problem)) { r.kind = StatusKind::Error; r.problem = problem; r.detail = problem; return r; }
         if (!p.cloud->signed_in()) { r.kind = StatusKind::NeedsSignIn; r.detail = "Sign in to " + p.cloud->name() + " to check this game."; return r; }
-        auto cloud = p.cloud->open(problem);
+        auto cloud = model.open_cloud(problem);
         tOpen = since(t0);
         if (!cloud) { r.kind = StatusKind::Error; r.problem = problem; r.detail = problem; return r; }
 

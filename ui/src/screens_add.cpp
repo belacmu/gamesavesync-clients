@@ -128,7 +128,7 @@ namespace gssui
                             bool ok = false;
                             if (!model->plat.cloud->ready(problem)) { error = problem; }
                             else if (!model->plat.cloud->signed_in()) { error = "Sign in to Drive from the home screen to see your shared library."; }
-                            else if (auto cloud = model->plat.cloud->open(problem)) { ok = carryover_library_choices(*model, *cloud, rows, error); }
+                            else if (auto cloud = model->open_cloud(problem)) { ok = carryover_library_choices(*model, *cloud, rows, error); }
                             else { error = problem; }
                             std::lock_guard<std::mutex> lock(shared->mutex);
                             shared->ok = ok; shared->error = error; shared->rows = std::move(rows); shared->finished = true;
@@ -874,7 +874,7 @@ namespace gssui
                         }
                         if (!model->plat.cloud->ready(problem)) { text = problem; }
                         else if (!model->plat.cloud->signed_in()) { text = "Sign in to Drive from the home screen to see whether it already has this game."; }
-                        else if (auto cloud = model->plat.cloud->open(problem); cloud && carryover_enabled(*model))
+                        else if (auto cloud = model->open_cloud(problem); cloud && carryover_enabled(*model))
                         {
                             std::vector<gss::carryover::Elsewhere> others;
                             text = carryover_cloud_note(*model, *cloud, id, &others);

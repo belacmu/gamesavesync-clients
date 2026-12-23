@@ -99,6 +99,8 @@ namespace gssui
         return {};
     }
 
+    namespace { const char *OWN_LIBRARY = "library.json"; }   // in the data folder, while this device does not share its library
+
     bool carryover_library_choices(Model &model, gss::Cloud &cloud, std::vector<LibraryChoice> &out, std::string &error)
     {
         out.clear();
@@ -542,6 +544,7 @@ namespace gssui
         if (stored.has("link_emulator_name")) { entry.set("link_emulator_name", stored.get("link_emulator_name").str()); }
         if (!choice.empty()) { entry.set("choice", choice); }
         if (!reg.name.empty()) { entry.set("name", reg.name); }   // the library's name for the game is the one shown
+        if (!reg.store_app_id.empty() || stored.has("steam")) { entry.set("steam", reg.store_app_id); }   // and so is its link to Steam
         games.set(gameId, entry);
         file.set("games", games);
         save_file(model, file);
@@ -557,7 +560,7 @@ namespace gssui
             if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
             if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
             std::string problem;
-            auto cloud = model.plat.cloud->open(problem);
+            auto cloud = model.open_cloud(problem);
             if (!cloud) { error = problem; return false; }
             const std::string now = gss::carryover::format_time(model.plat.clock ? model.plat.clock->now() : 0);
             return gss::carryover::update_library(*cloud, [&](gss::carryover::Library &library, std::string &e) { return edit(library, now, e); }, error);
@@ -569,6 +572,62 @@ namespace gssui
         std::lock_guard<std::mutex> lock(g_mutex);
         const gss::Json entry = load_file(model).get("games").get(gameId);
         return entry.get("game_id").str().empty() ? entry.get("link_game_id").str() : entry.get("game_id").str();
+    }
+
+    void carryover_attach_library(Model &model, gss::Cloud &cloud)
+    {
+        if (!carryover_enabled(model)) { return; }
+        gss::FileAccess *files = model.plat.files;
+        const std::string dir = model.plat.data_dir;
+        if (!model.share_library())
+        {
+            cloud.own_library = std::make_shared<gss::Cloud::OwnLibrary>();
+            cloud.own_library->read  = [files, dir](std::string &out) { return files->read(dir, OWN_LIBRARY, out) ? gss::Result::Ok : gss::Result::NotFound; };
+            cloud.own_library->write = [files, dir](const std::string &text) { return files->write(dir, OWN_LIBRARY, text); };
+            return;
+        }
+        static std::mutex merging;
+        std::lock_guard<std::mutex> lock(merging);
+        std::string text, error;
+        if (!files->read(dir, OWN_LIBRARY, text)) { return; }
+        gss::carryover::Library own;
+        const bool good = gss::carryover::Library::parse(text, own, error);
+        if (good && !gss::carryover::update_library(cloud, [&](gss::carryover::Library &library, std::string &e) { return library.merge(own, e); }, error))
+        {
+            model.add_log("this device's library could not be shared yet: " + error);   // tried again the next time the cloud is opened
+            return;
+        }
+        files->remove(dir, OWN_LIBRARY);
+        model.add_log(good ? "this device's library was merged into the shared one" : "this device's own library was unreadable: " + error);
+    }
+
+    std::map<std::string, std::string> carryover_steam_ids(Model &model)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        std::map<std::string, std::string> out;
+        const gss::Json file = load_file(model);
+        for (const auto &[id, entry] : file.get("games").members()) { if (entry.has("steam")) { out[id] = entry.get("steam").str(); } }
+        return out;
+    }
+
+    bool carryover_link_steam(Model &model, const std::string &gameId, const std::string &libraryId, const std::string &appId, const std::string &name, std::string &error)
+    {
+        if (!libraryId.empty() && !edit_library(model, [&](gss::carryover::Library &library, const std::string &now, std::string &e)
+            {
+                library.link_store(libraryId, appId, now, e);
+                if (e.empty() && !name.empty()) { library.rename_game(libraryId, name, now, e); }
+                return e.empty();
+            }, error)) { return false; }
+        std::lock_guard<std::mutex> lock(g_mutex);
+        gss::Json file = load_file(model);
+        gss::Json games = file.get("games").is_object() ? file.get("games") : gss::Json::object();
+        gss::Json entry = games.get(gameId).is_object() ? games.get(gameId) : gss::Json::object();
+        entry.set("steam", appId);
+        if (!name.empty()) { entry.set("name", name); }
+        games.set(gameId, entry);
+        file.set("games", games);
+        save_file(model, file);
+        return true;
     }
 
     std::map<std::string, std::string> carryover_names(Model &model)
@@ -644,7 +703,7 @@ namespace gssui
         if (withSaves)
         {
             std::string problem;
-            auto cloud = model.plat.cloud->open(problem);
+            auto cloud = model.open_cloud(problem);
             if (!cloud) { error = problem; return false; }
             gss::carryover::Library library;
             std::vector<std::string> keys;
@@ -661,7 +720,7 @@ namespace gssui
         if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
         if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
         std::string problem;
-        auto cloud = model.plat.cloud->open(problem);
+        auto cloud = model.open_cloud(problem);
         if (!cloud) { error = problem; return false; }
         gss::carryover::Library library;
         return gss::carryover::read_library(*cloud, library, error) && gss::carryover::list_leftovers(*cloud, library, out, error);
@@ -672,7 +731,7 @@ namespace gssui
         if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
         if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
         std::string problem;
-        auto cloud = model.plat.cloud->open(problem);
+        auto cloud = model.open_cloud(problem);
         if (!cloud) { error = problem; return false; }
         const gss::carryover::DeviceRef device{model.device_id(), model.device(), os_of(model)};
         const std::string now = gss::carryover::format_time(model.plat.clock ? model.plat.clock->now() : 0);
@@ -684,7 +743,7 @@ namespace gssui
         if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
         if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
         std::string problem;
-        auto cloud = model.plat.cloud->open(problem);
+        auto cloud = model.open_cloud(problem);
         if (!cloud) { error = problem; return false; }
         gss::carryover::Library library;
         if (!gss::carryover::read_library(*cloud, library, error)) { return false; }
@@ -697,7 +756,7 @@ namespace gssui
         out.clear();
         if (!model.plat.cloud) { error = "There is no cloud to talk to."; return false; }
         if (!model.plat.cloud->signed_in()) { error = "Sign in to " + model.plat.cloud->name() + " first."; return false; }
-        auto cloud = model.plat.cloud->open(error);
+        auto cloud = model.open_cloud(error);
         if (!cloud) { return false; }
         gss::carryover::Library library;
         if (!gss::carryover::read_library(*cloud, library, error)) { return false; }
@@ -803,7 +862,7 @@ namespace gssui
         split_location_launch(*game->location, mine, emulator);
         if (!emulator.empty()) { return true; }   // an emulator's game keeps its command on the emulator's entry; not edited here
         std::string problem;
-        auto cloud = model.plat.cloud->open(problem);
+        auto cloud = model.open_cloud(problem);
         if (!cloud) { error = problem; return false; }
         const gss::carryover::DeviceRef device{model.device_id(), model.device(), os_of(model)};
         const double now = model.plat.clock ? model.plat.clock->now() : 0;

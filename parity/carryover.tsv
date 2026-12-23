@@ -213,7 +213,7 @@ missing	text	Clear	ui/pages/editor/artwork.go	covers from the shared library are
 missing	text	Add a SteamGridDB API key to search community artwork.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
 missing	text	Add key…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
 missing	text	Find artwork on SteamGridDB	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
-missing	text	Steam app {{.ID}}	ui/pages/editor/artwork.go	a game cannot be linked to its Steam entry after it is added
+done	text	Steam app {{.ID}}	ui/pages/editor/artwork.go
 missing	text	Game name	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
 missing	text	Search	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
 missing	text	Searching…	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
@@ -222,9 +222,9 @@ missing	text	No games found.	ui/pages/editor/artwork.go	covers from the shared l
 missing	text	Change game	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
 missing	text	Pick an image in each tab you want, then press Done. Art by the SteamGridDB community.	ui/pages/editor/artwork.go	covers from the shared library are not read or written, and cannot be chosen
 done	text	Game	ui/pages/editor/cards.go
-missing	text	Find on Steam	ui/pages/editor/cards.go	a game cannot be linked to its Steam entry after it is added
-missing	text	Unlink	ui/pages/editor/cards.go	a game cannot be linked to its Steam entry after it is added
-missing	text	No match on Steam. You can still add the game.	ui/pages/editor/cards.go	a game cannot be linked to its Steam entry after it is added
+done	text	Find on Steam	ui/pages/editor/cards.go
+done	text	Unlink	ui/pages/editor/cards.go
+done	text	No match on Steam. You can still add the game.	ui/pages/editor/cards.go
 na	text	Portrait image (600×900 works well). Also used as Steam grid art.	ui/pages/editor/cards.go	Steam artwork and launchers
 missing	text	SteamGridDB cover — downloaded when you save.	ui/pages/editor/cards.go	covers
 missing	text	Choose cover image	ui/pages/editor/cards.go	covers
@@ -277,7 +277,7 @@ done	text	Ludusavi manifest	ui/pages/editor/cards.go
 done	text	(PCGamingWiki).	ui/pages/editor/cards.go
 na	text	Save suggestions: {{.Err}}	ui/pages/editor/editor.go	the lookup reads a file on this device; no network, so no such error
 na	text	Found {{.Game}} saves on this device	ui/pages/editor/editor.go	the place with saves is the first one offered when a game is added, not filled in
-na	text	Steam search failed: {{.Err}}	ui/pages/editor/editor.go	we search the game database instead
+done	text	Steam search failed: {{.Err}}	ui/pages/editor/editor.go
 done	text	Add game	ui/pages/editor/editor.go
 done	text	Edit game	ui/pages/editor/editor.go
 unchecked	text	Steam artwork (optional)	ui/pages/editor/editor.go
@@ -501,9 +501,9 @@ done	text	Each backup is a zip uploaded before a sync replaces saves, so syncing
 done	text	Before a download replaces this device's saves, a copy is kept on this device instead.	ui/pages/settings/view.go	our names differ
 done	text	Copies to keep per game (1–100)	ui/pages/settings/view.go	our names differ
 done	text	Older copies are deleted once there are more than this.	ui/pages/settings/view.go	our names differ
-missing	text	Library sharing	ui/pages/settings/view.go	Carryover's "syncLibrary" setting is not read
-missing	text	Share the game library between devices through the cloud	ui/pages/settings/view.go	Carryover's "syncLibrary" setting is not read
-missing	text	When enabled, games added on one device appear on the others; each device only needs to set its own paths.	ui/pages/settings/view.go	Carryover's "syncLibrary" setting is not read
+done	text	Library sharing	ui/pages/settings/view.go
+done	text	Share the game library between devices through the cloud	ui/pages/settings/view.go
+done	text	When enabled, games added on one device appear on the others; each device only needs to set its own paths.	ui/pages/settings/view.go
 missing	text	Upload cover art and artwork to the cloud	ui/pages/settings/view.go	covers
 missing	text	Covers and artwork always stay on this device. When this is on they are also uploaded to the cloud, so every device shows the same images; when off, this device neither uploads nor downloads them.	ui/pages/settings/view.go	covers
 missing	text	Cover art	ui/pages/settings/view.go	covers

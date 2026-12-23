@@ -736,6 +736,63 @@ namespace gss::carryover
         return true;
     }
 
+    bool Library::link_store(const std::string &gameId, const std::string &storeAppId, const std::string &now, std::string &error)
+    {
+        Json *node = game_node(gameId);
+        if (!node) { error = "the game is not in the library"; return false; }
+        if (node->get("storeAppId").str() == storeAppId) { return false; }
+        if (storeAppId.empty()) { node->remove("storeAppId"); } else { node->set("storeAppId", storeAppId); }
+        node->set("updatedAt", now);
+        return true;
+    }
+
+    bool Library::merge(const Library &other, std::string &error)
+    {
+        if (m_read_only || other.m_read_only) { error = NEWER_LIBRARY_MESSAGE; return false; }
+        auto time_of = [](const Json &node, const char *field) { return parse_time(node.get(field).str()); };
+        for (const auto &[id, theirs] : other.m_doc.get("devices").members())
+        {
+            const Json mine = m_doc.get("devices").get(id);
+            Json out = !mine.is_object() || time_of(theirs, "updatedAt") > time_of(mine, "updatedAt") ? theirs : mine;
+            for (const Json *side : {&mine, &theirs}) { if (time_of(*side, "forgottenAt") > time_of(out, "forgottenAt")) { out.set("forgottenAt", side->get("forgottenAt").str()); } }
+            m_doc.member("devices").set(id, out);
+        }
+        auto take = [&](const char *list, bool games)
+        {
+            for (const Json &theirs : other.m_doc.get(list).items())
+            {
+                Json *mine = nullptr;
+                if (m_doc.get(list).is_array()) { for (Json &node : m_doc.member(list).elements()) { if (node.get("id").str() == theirs.get("id").str()) { mine = &node; } } }
+                if (!mine)
+                {
+                    if (!m_doc.get(list).is_array()) { m_doc.set(list, Json::array()); }
+                    m_doc.member(list).push(theirs);
+                    continue;
+                }
+                Json out = time_of(theirs, "updatedAt") > time_of(*mine, "updatedAt") ? theirs : *mine;
+                // Settings removed for good stay removed.
+                const bool gone = games ? settings_gone(out) : out.get("deleted").boolean(false) && out.get("devices").members().empty();
+                if (!gone)
+                {
+                    Json devices = mine->get("devices").is_object() ? mine->get("devices") : Json::object();
+                    for (const auto &[id, config] : theirs.get("devices").members())
+                    {
+                        if (!devices.has(id) || time_of(config, "updatedAt") > time_of(devices.get(id), "updatedAt")) { devices.set(id, config); }
+                    }
+                    out.set("devices", devices);
+                    const double created = time_of(*mine, "createdAt"), theirCreated = time_of(theirs, "createdAt");
+                    if (created > 0 && created < theirCreated) { out.set("createdAt", mine->get("createdAt").str()); }
+                }
+                *mine = out;
+            }
+        };
+        take("emulators", false);
+        take("games", true);
+        if (other.m_doc.get("version").num(2) > m_doc.get("version").num(2)) { m_doc.set("version", other.m_doc.get("version")); }
+        prune_forgotten();
+        return true;
+    }
+
     bool Library::ensure_native_slot(const std::string &gameId, const SlotInfo &slot, const std::string &now, std::string &error)
     {
         if (!valid_slot_key(slot.key)) { error = "\"" + slot.key + "\" is not a usable save slot name"; return false; }
@@ -1105,7 +1162,7 @@ namespace gss::carryover
         if (!library.set_slot_path(result.game_id, device, "", result.slot.key, savePath, now, error) && !error.empty()) { return false; }
         fill_others(library, result, device, "");
         result.cloud_key = result.game_id;
-        if (library.game(result.game_id, game)) { result.name = game.name; }
+        if (library.game(result.game_id, game)) { result.name = game.name; result.store_app_id = game.store_app_id; }
         out = std::move(result);
         return true;
     }
@@ -1164,7 +1221,7 @@ namespace gss::carryover
         fill_others(library, result, device, result.emulator_id);
         if (move && !library.clear_device_paths(result.game_id, device, "", now, error) && !error.empty()) { return false; }   // out of the PC group
         result.cloud_key = library.cloud_key(result.game_id, result.emulator_id);
-        if (library.game(result.game_id, game)) { result.name = game.name; }
+        if (library.game(result.game_id, game)) { result.name = game.name; result.store_app_id = game.store_app_id; }
         out = std::move(result);
         return true;
     }
@@ -1194,10 +1251,25 @@ namespace gss::carryover
         return update_library(cloud, [&](Library &library, std::string &e) { return register_game(library, request.device, request.game, request.move, request.now, out, e); }, error);
     }
 
+    namespace
+    {
+        Result read_text(Cloud &cloud, std::string &out)
+        {
+            if (!cloud.own_library) { return cloud.read(LIBRARY_PATH, out); }
+            Result result = cloud.own_library->read(out);
+            if (result != Result::NotFound) { return result; }
+            // The first time: this device's own library starts as the shared one is now.
+            result = cloud.read(LIBRARY_PATH, out);
+            if (result == Result::Ok && !cloud.own_library->write(out)) { return Result::Error; }
+            return result;
+        }
+        bool write_text(Cloud &cloud, const std::string &text) { return cloud.own_library ? cloud.own_library->write(text) : cloud.write(LIBRARY_PATH, text); }
+    } // namespace
+
     bool read_library(Cloud &cloud, Library &out, std::string &error)
     {
         std::string text;
-        const Result result = cloud.read(LIBRARY_PATH, text);
+        const Result result = read_text(cloud, text);
         if (result == Result::Error) { error = "could not reach the cloud"; return false; }
         if (result == Result::NotFound) { text.clear(); }
         return Library::parse(text, out, error);
@@ -1208,7 +1280,7 @@ namespace gss::carryover
         for (int attempt = 0; attempt < 4; ++attempt)
         {
             std::string startText;
-            const Result first = cloud.read(LIBRARY_PATH, startText);
+            const Result first = read_text(cloud, startText);
             if (first == Result::Error) { error = "could not reach the cloud"; return false; }
             if (first == Result::NotFound) { startText.clear(); }
             Library library;
@@ -1222,11 +1294,11 @@ namespace gss::carryover
 
             // Written only if nobody else wrote since: their change must not be lost to ours.
             std::string again;
-            const Result second = cloud.read(LIBRARY_PATH, again);
+            const Result second = read_text(cloud, again);
             if (second == Result::Error) { error = "could not reach the cloud"; return false; }
             if (second == Result::NotFound) { again.clear(); }
             if (again != startText) { continue; }
-            if (!cloud.write(LIBRARY_PATH, after)) { error = "could not write library.json"; return false; }
+            if (!write_text(cloud, after)) { error = "could not write library.json"; return false; }
             return true;
         }
         error = "library.json keeps changing under us; try again";

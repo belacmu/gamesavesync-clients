@@ -4,6 +4,7 @@
 #include "gss/adapters.hpp"
 
 #include <memory>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -49,6 +50,15 @@ namespace gss
             /// Writes a file in pieces. Nothing is visible at the path until commit() (and abort() leaves the old file as it was). The default collects the pieces and
             /// writes them with write() at commit; a cloud that can stream (resumable uploads) overrides this.
             virtual std::unique_ptr<FileWriter> begin_write(const std::string &path);
+
+            /// Set when this device does not share the game library (Carryover's "Library sharing", off): the list of games is kept here instead of in the cloud's
+            /// library.json, which is then only read once, to start from. The saves are not affected.
+            struct OwnLibrary
+            {
+                std::function<Result(std::string &)> read;
+                std::function<bool(const std::string &)> write;
+            };
+            std::shared_ptr<OwnLibrary> own_library;
     };
 
     /// A cloud that is just a folder reachable through a FileAccess root.

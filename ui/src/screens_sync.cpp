@@ -31,7 +31,7 @@ namespace gssui
             {
                 gss::Outcome outcome;
                 std::string problem, cloudError;
-                auto cloud = model->plat.cloud->open(problem);
+                auto cloud = model->open_cloud(problem);
                 if (!cloud) { outcome.ok = false; outcome.message = problem; }
                 else
                 {
@@ -1024,7 +1024,7 @@ namespace gssui
                         bool ok = true;
                         std::vector<gss::carryover::DeviceSummary> devices;
                         if (!model->plat.cloud->signed_in()) { ok = false; problem = "Sign in to " + model->plat.cloud->name() + " first."; }
-                        else if (auto cloud = model->plat.cloud->open(problem))
+                        else if (auto cloud = model->open_cloud(problem))
                         {
                             gss::carryover::Library library;
                             std::string error;
@@ -1435,7 +1435,7 @@ namespace gssui
                         std::vector<gss::VersionInfo> versions;
                         bool ok = true;
                         if (!model->plat.cloud->signed_in()) { ok = false; problem = "Sign in to " + model->plat.cloud->name() + " first."; }
-                        else if (auto cloud = model->plat.cloud->open(problem))
+                        else if (auto cloud = model->open_cloud(problem))
                         {
                             // A game in Carryover's layout is bound to its game in the shared library first (that gives it its cloud folder and its slot).
                             shared->prepared = *job;
@@ -1510,7 +1510,7 @@ namespace gssui
                     {
                         gss::Outcome out;
                         std::string problem;
-                        auto cloud = model->plat.cloud->open(problem);
+                        auto cloud = model->open_cloud(problem);
                         if (!cloud) { out.ok = false; out.message = problem; }
                         else
                         {
